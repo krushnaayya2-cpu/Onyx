@@ -197,6 +197,44 @@ BROWSER_MAX_STEPS = 12  # tool steps allowed for one web task
 BROWSER_NARRATE = True  # say a few words ("Opening irctc.co.in") as it works
 USER_ACTION_TIMEOUT = 180.0  # seconds to wait while you type a password / solve a CAPTCHA
 
+# --- AI manager (Phase 6) ----------------------------------------------------------
+# Cloud models are reached only through their official APIs, with keys from .env:
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY. A provider without a key is skipped.
+# IDs and prices (US$ per 1M tokens, in/out) are editable; check them against each
+# provider's pricing page now and then (Gemini Flash's introductory price ends 1 Jan 2027).
+AI_MODELS: dict[str, dict] = {
+    "local": {"provider": "ollama", "model": OLLAMA_MODEL, "context_chars": 60_000, "price": (0.0, 0.0)},
+    "local-vision": {"provider": "ollama", "model": VISION_MODEL, "context_chars": 20_000, "price": (0.0, 0.0),
+                     "vision": True},
+    "claude": {"provider": "anthropic", "model": "claude-opus-5-5", "context_chars": 3_000_000,
+               "price": (4.0, 20.0), "vision": True, "pdf": True},
+    "gpt": {"provider": "openai", "model": "gpt-5.5", "context_chars": 1_000_000, "price": (5.0, 30.0),
+            "vision": True, "pdf": True},
+    "gemini-pro": {"provider": "gemini", "model": "gemini-3.1-pro-preview", "context_chars": 3_000_000,
+                   "price": (4.0, 18.0), "vision": True, "pdf": True},
+    "gemini-flash": {"provider": "gemini", "model": "gemini-3.7-flash", "context_chars": 3_000_000,
+                     "price": (1.5, 7.5), "vision": True, "pdf": True},
+}
+# Which model handles which kind of task, in order of preference (later = fallback).
+AI_ROUTES: dict[str, list[str]] = {
+    "private": ["local", "local-vision"],        # never leaves the PC
+    "simple": ["local", "gemini-flash"],         # quick facts, small talk: fast and free
+    "code": ["claude", "gpt", "gemini-pro", "local"],
+    "reasoning": ["gpt", "claude", "gemini-pro", "local"],
+    "writing": ["claude", "gpt", "gemini-flash", "local"],
+    "long": ["gemini-pro", "claude", "gpt", "local"],  # long documents: long-context models
+    "vision": ["gemini-flash", "gpt", "claude", "local-vision"],
+}
+AI_MONTHLY_BUDGET_USD = _env("AI_MONTHLY_BUDGET_USD", 5.0)  # cloud spending stops at this per month
+AI_BUDGET_WARN = 0.8  # say so once when this share of the budget is used
+AI_MAX_OUTPUT_TOKENS = 16000
+AI_TIMEOUT = 180.0
+AI_LONG_CHARS = 40_000  # more text than this (prompt + files) counts as a "long document" task
+AI_SHARE_MEMORY = _env("AI_SHARE_MEMORY", False)  # send relevant personal memories to cloud models?
+PRIVATE_PATHS: list[str] = []  # folders whose files never go to a cloud model (besides "private" names)
+AI_ANSWERS_DIR = _env("AI_ANSWERS_DIR", "")  # empty = Documents\Onyx answers
+AI_BASE_URLS: dict[str, str] = {}  # provider -> base URL override (tests, proxies)
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

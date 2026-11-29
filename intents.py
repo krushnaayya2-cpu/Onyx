@@ -392,6 +392,10 @@ def match(text: str, lang_hint: str = "en") -> Optional[Intent]:
     text = _devanagari_digits(_nfc(text)).strip().rstrip(".!?।").strip()
     if not text:
         return None
+    from ai_manager import intents as ai_intents
+    it = ai_intents.match(text, lang_hint)  # "ask Claude ..." (any length)
+    if it:
+        return it
     from memory import intents as memory_intents
     if len(tokens(text)) <= 20:
         it = memory_intents.match(text, lang_hint)  # reminders, to-dos, briefing, remember...

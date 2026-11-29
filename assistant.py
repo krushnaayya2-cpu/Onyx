@@ -175,6 +175,8 @@ class Assistant:
         """Run a matched everyday command; most take milliseconds, so act first, then talk."""
         self.last_lang = intent.lang
         context.set_lang(intent.lang)
+        if intent.tool == "ask_ai":
+            self._ai_wait(intent.args, intent.lang)
         result = run_tool(intent.tool, intent.args, confirm=self.confirm)
         self._remember_task(intent.tool, intent.args, result)
         if result and not result.ok:
@@ -202,10 +204,17 @@ class Assistant:
             if reply.tool.startswith("browser_"):
                 limit = max(limit, config.BROWSER_MAX_STEPS)  # web tasks take many small steps
                 self._narrate(reply, lang)
+            if reply.tool == "ask_ai" and not reply.say:
+                self._ai_wait(reply.args or {}, lang)
             result = run_tool(reply.tool, reply.args, confirm=self.confirm)
             if result is None:
                 return
             self._remember_task(reply.tool, reply.args, result)
+            if reply.tool == "ask_ai" and result.ok and isinstance(result.data, dict):
+                # Say the model's own short summary (no second local-model pass that could garble it).
+                from tools.ai import spoken_reply
+                self._speak(spoken_reply(result.data, lang), lang)
+                return
             if reply.tool.startswith("browser_") and result.message.startswith("blocked"):
                 result = self._browser_blocked(result, lang)
                 if result is None:
@@ -266,6 +275,20 @@ class Assistant:
             self._speak(phrases.say("browser_search", lang, x=a.get("query", "")), lang)
         elif reply.tool == "browser_fill_form":
             self._speak(phrases.say("browser_fill", lang), lang)
+
+    def _ai_wait(self, args: dict, lang: str) -> None:
+        """Cloud answers can take a while: say so, unless it's a quick local one."""
+        from ai_manager.router import KIND_WORDS, named_model
+        from tools.ai import WAIT, _n
+        task = str(args.get("task", ""))
+        model = str(args.get("model") or "auto")
+        named = named_model(model) or (model if model in config.AI_MODELS else None) or named_model(task)
+        if named in ("local", "local-vision"):
+            return
+        if not named and not args.get("files") and not any(rx.search(task) for _, rx in KIND_WORDS):
+            return
+        who = _n(named, lang) if named else {"en": "a bigger model", "hi": "बड़े मॉडल", "mr": "मोठ्या मॉडेल"}[lang]
+        self._speak((WAIT.get(lang) or WAIT["en"]).format(m=who), lang)
 
     def _browser_blocked(self, result, lang: str):
         """A page step Onyx must not do. Returns a result to show the model, or None to stop."""

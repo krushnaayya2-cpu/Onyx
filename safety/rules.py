@@ -26,7 +26,8 @@ CATEGORIES: dict[str, str] = {
     "lock": ALLOW,          # lock the screen
     "network_on": ALLOW,    # reconnect Wi-Fi
     "clipboard": ALLOW,
-    "fill": ALLOW,          # typing into ordinary web form fields (never secrets: see "credentials")
+    "fill": ALLOW,
+    "ai": ALLOW,            # asking an AI model (private content is kept local by ai_manager/privacy.py)          # typing into ordinary web form fields (never secrets: see "credentials")
     # Ask first: say exactly what will happen and wait for a clear yes.
     "delete": CONFIRM,
     "send": CONFIRM,        # messages, email (Phase 5+)
@@ -117,6 +118,8 @@ TOOL_RULES: dict[str, Rule] = {
     "browser_click": _browser_click, "browser_type": _browser_type, "browser_fill_form": _browser_fill,
     "browser_select": _browser_fill, "browser_check": _browser_fill, "browser_scroll": "read",
     "browser_back": "open", "browser_wait_for_user": "read", "browser_close": "window",
+    # AI manager
+    "ask_ai": "ai", "ai_usage": "read", "mark_private": "note",
 }
 
 

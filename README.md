@@ -13,8 +13,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 3 | Safety layer | ✅ Done |
 | 4 | Memory and reminders | ✅ Done |
 | 5 | Browser agent | ✅ Done |
-| 6 | AI manager (Claude / Gemini / ChatGPT) | Next |
-| 7 | Skills (self-improvement) | Planned |
+| 6 | AI manager (Claude / Gemini / ChatGPT) | ✅ Done |
+| 7 | Skills (self-improvement) | Next |
 | 8 | Language and voice quality | Planned |
 | 9 | Polish, tray, installer | Planned |
 
@@ -67,6 +67,7 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   | Memory | "remember that my sister's name is Priya", "याद रखना कि…", "…लक्षात ठेव", "what did I say about the car?", "forget that" (asks first) |
   | To-dos | "add milk to my list", "मेरी लिस्ट में दूध लाना जोड़ो", "यादीत भाजी टाक", "what's on my to-do list?", "milk is done" / "दूध लाना हो गया" |
   | Briefing | "what's my day like?", "आज का प्लान", "आजचं नियोजन सांग" |
+  | Bigger AI | "write a Python script that renames my photos by date", "should I buy or lease a car? think it through", "summarise report.pdf", "what's this error on my screen?", "ask Claude …", "जेमिनी से पूछो …", "ChatGPTला विचार …", "how much AI budget have I used?", "mark the Medical folder as private" |
   | Browser | "open irctc.co.in", "search for train tickets to Pune and open the first result", "fill this form with my details", "scroll down", "go back", "what's on this page?" |
 
 - **Stop everything:** say **"Onyx stop"** (or "रुको", "थांबा", "बस"), type `stop`, press **Ctrl+Alt+Esc**, or pick *Stop everything* in the circle's right-click menu. (While Onyx is talking its mic is off to avoid echo, so use the hotkey or wait for the sentence to end. Talking over Onyx comes in Phase 8.)
@@ -105,6 +106,71 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## AI manager (Phase 6)
+
+Onyx's own brain is a small local model. For harder work it hands the task to a stronger model through the **official APIs** (it never drives the ChatGPT, Claude or Gemini chat websites). The full answer is saved to `Documents\Onyx answers\`, and Onyx says just a one- or two-sentence summary in your language.
+
+**Setup:** copy `.env.example` to `.env` and paste the API keys you have:
+- `ANTHROPIC_API_KEY` from console.anthropic.com
+- `OPENAI_API_KEY` from platform.openai.com
+- `GEMINI_API_KEY` from aistudio.google.com
+
+You need none, one or all three. A provider without a key is simply skipped, and the local model always works.
+
+**Routing** (`AI_ROUTES` in `config.py`). Each kind of task has an ordered list of models; if one can't answer, the next one tries:
+
+| Task (detected from your words and files) | Tried in order |
+|---|---|
+| Private (secrets, private files) | local only, never the cloud |
+| Simple questions | local → Gemini Flash |
+| Code | Claude → ChatGPT → Gemini Pro → local |
+| Reasoning ("think it through", "compare", "should I…") | ChatGPT → Claude → Gemini Pro → local |
+| Writing (emails, letters, essays) | Claude → ChatGPT → Gemini Flash → local |
+| Long documents / PDFs | Gemini Pro → Claude → ChatGPT → local |
+| Images / your screen | Gemini Flash → ChatGPT → Claude → local vision |
+
+Saying "ask Claude / ChatGPT / Gemini …" (or "क्लॉड से पूछो …", "जेमिनीला विचार …") puts that model first.
+
+**Models** (`AI_MODELS`, editable):
+- Claude Opus 5.5 (`claude-opus-5-5`)
+- `gpt-5.5`
+- `gemini-3.1-pro-preview`
+- `gemini-3.7-flash`
+
+The OpenAI and Gemini IDs and prices came from a web search in Nov 2026. Check them on each provider's pricing page. Gemini Flash's introductory price ends on 1 Jan 2027, so the higher standard price is already used for budgeting.
+
+**The prompt.** Onyx turns your short spoken command into a proper prompt for the chosen model:
+- a role that fits the task (expert programmer, careful analyst, writer, document summariser)
+- today's date
+- the task
+- an instruction to end with a `SPOKEN:` line in your language
+
+Claude also gets an effort level per task. Anthropic's server-side refusal fallback is on: if Claude's safety filter declines a request, Anthropic re-runs it on its recommended fallback model.
+
+**Fallback.** A model is skipped, and the next one tries, when:
+- there's no key for it
+- it returns an error, is overloaded or has no internet
+- it declines the request
+- the files are too big for it
+- the call would go over the budget
+
+Onyx tells you when this happened, e.g. "Claude wasn't available, so ChatGPT answered."
+
+**Cost.** Every cloud call's tokens and cost are added up per month in `data/ai_usage.json`.
+- When a call could push the month over `AI_MONTHLY_BUDGET_USD` (default $5), it's skipped and the local model answers.
+- At 80% of the budget, Onyx mentions it once.
+- "How much AI budget have I used?" reads the total out.
+
+**Privacy.** These stay on your PC and are answered by the local model only:
+- requests that contain a password, OTP, PIN or bank detail (those are refused outright)
+- files in `PRIVATE_PATHS`
+- files or folders named private, confidential, personal, secret, निजी, गोपनीय or खाजगी
+- folders containing a `.private` file
+- anything you've marked with "mark … as private"
+- text files that contain passwords or bank details
+
+Facts Onyx remembers about you are not sent to cloud models unless you set `AI_SHARE_MEMORY = True`.
 
 ## Browser agent (Phase 5)
 
@@ -224,6 +290,7 @@ Everything is in `config.py`: Ollama model and URL, Whisper size and device, wak
 - Better Hindi/Marathi recognition: `ONYX_WHISPER_MODEL=medium` (needs a GPU to be fast).
 - A smarter brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b` (needs about 8 GB of RAM).
 - Add an app: add an entry to `APPS` with its exe (or URI) and spoken names. Most installed apps work already through the Start Menu.
+- AI manager settings: `AI_MODELS`, `AI_ROUTES`, `AI_MONTHLY_BUDGET_USD`, `AI_BUDGET_WARN`, `AI_SHARE_MEMORY`, `PRIVATE_PATHS`, `AI_ANSWERS_DIR`, `AI_LONG_CHARS`.
 - Memory settings: `EMBED_MODEL`, `MEMORY_TOP_K`, `MEMORY_MIN_SCORE`, `TASK_MEMORY`, `SUMMARY_EVERY`, `REMINDER_MISSED_HOURS`, `ALARM_REPEATS`, `ALARM_REPEAT_SECONDS`, `SNOOZE_MINUTES`, `CHIME`.
 - Safety settings: `SAFETY_CONFIRM`, `SAFETY_BLOCK`, `KILL_HOTKEY` (`""` turns it off), `STOP_WORDS`, `CONFIRM_TIMEOUT`.
 - Phase 2 settings: `WRITE_ROOTS`, `EXECUTABLE_EXTS`, `SCREENSHOT_DIR`, `VOLUME_STEP`, `BRIGHTNESS_STEP`, `VISION_MODEL`, `SCREEN_CLICK_CONFIRM`, `MAX_TOOL_STEPS`, `CONFIRM_TIMEOUT`.
@@ -271,6 +338,11 @@ Phase 4 adds:
   - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
   - Marathi and Hindi end to end
 
+Phase 6 adds `tests/test_ai.py`. The real Anthropic, OpenAI and Google SDKs run against a local fake of their APIs (`tests/fake_clouds.py`). It covers:
+- **Routing:** code → Claude, reasoning → ChatGPT, a 20-page PDF → Gemini Pro, a simple question → local (no cloud call), the screen → Gemini Flash.
+- **Fallback:** Claude overloaded → ChatGPT; refusal; missing key; every cloud down → local.
+- **Also:** named models in three languages, privacy (no cloud request for private files, memories local by default), each provider's file format, cost arithmetic, the budget cut-off and warning.
+
 Phase 5 adds `tests/test_browser.py`, which drives a real headless browser against a small local test website (`tests/site/`: a search page, a job-application form, a login page, a checkout, a CAPTCHA page, an online exam, a canvas page):
 - **Acceptance through the whole assistant:** search → open the result → read → fill the form → Onyx reads back every field and asks → "haan" submits exactly those values, "nahi" submits nothing.
 - **Hand-offs:** a password typed by the user, payment stopped (in Hindi), the exam refused with a study offer.
@@ -315,6 +387,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
 
+### Phase 6 acceptance test (on your PC)
+
+1. Put at least one API key in `.env` and restart Onyx.
+2. "Onyx, write a Python script that lists my biggest files". Code goes to Claude (or the next model with a key). Onyx says a summary, and the script is in `Documents\Onyx answers\`.
+3. "Onyx, should I buy or lease a car? Think it through" → ChatGPT. "Onyx, summarise report.pdf" → Gemini. `data/logs/onyx.log` shows `answered by …` for each.
+4. Remove one key (or unplug the internet): the next model, or the local one, answers, and Onyx says so.
+5. "Onyx, how much AI budget have I used?"
+
 ### Phase 5 acceptance test (on your PC)
 
 1. `pip install -r requirements.txt`. Playwright uses your installed Chrome, so no browser download is needed.
@@ -355,6 +435,9 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 | "vision model not installed" | `ollama pull qwen2.5vl:3b`, or set `ONYX_VISION_MODEL` to another vision model, e.g. `llava`. |
 | Onyx picks the wrong tool | Try a bigger brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b`. Everyday commands use the fast path and don't depend on the model. |
 | Volume changes in steps, not exact | `pip install pycaw` (it's in `requirements.txt`). Without it, Onyx falls back to the volume keys. |
+| "no model could answer" | Check the keys in `.env`, your internet, and that Ollama is running for the local fallback. The log line `… failed:` says why each model was skipped. |
+| A cloud model is never used | `ai_usage` may show the month's budget is used up; raise `ONYX_AI_MONTHLY_BUDGET_USD`. Or the request was treated as private (see the log). |
+| "model not found" from OpenAI/Gemini | Model names change; update `AI_MODELS` in `config.py` from the provider's model list. |
 | "couldn't start chrome" | Install Google Chrome, or set `ONYX_BROWSER_CHANNEL=msedge` to use Edge, or `ONYX_BROWSER_CHANNEL=` and run `python -m playwright install chromium`. |
 | A site says I'm logged out | Log in once in the Onyx Chrome window. It remembers you from then on. |
 | Onyx clicks the wrong thing on a complex site | Say "read the page" first, or use a bigger model (Phase 6 adds cloud models for hard tasks). Nothing risky can happen without your yes. |
@@ -384,6 +467,13 @@ safety/
   audit_log.py  one JSON line per action
   killswitch.py "Onyx stop" and friends
   hotkey.py     Ctrl+Alt+Esc
+ai_manager/
+  router.py     task kind -> ordered models; prompt; fallback; save the full answer
+  claude.py / openai.py / gemini.py / ollama.py   one file per provider (official SDKs / local Ollama)
+  prompts.py    turning a spoken command into a good prompt; the SPOKEN: summary
+  privacy.py    what must stay on the PC
+  usage.py      tokens, cost and the monthly budget (data/ai_usage.json)
+  intents.py    "ask Claude ...", "जेमिनी से पूछो ...", "ChatGPTला विचार ..."
 browser/
   controller.py one thread runs Playwright; open, read, click, type, select, scroll
   snapshot.js   numbers the page's elements and names them (accessibility-style)
@@ -411,6 +501,7 @@ tools/
   media.py      media keys, YouTube search
   screen.py     describe the screen, click by sight (logged)
   web.py        web search, read a page, open a site
+  ai.py         ask_ai, ai_usage, mark_private
   browser.py    browser_open / search / read / click / type / fill_form / select / scroll / look
   memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/

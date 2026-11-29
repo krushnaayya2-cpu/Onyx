@@ -19,6 +19,12 @@ screen-brightness-control>=0.20; sys_platform == "win32"    # brightness
 # Phase 5: browser agent (drives your installed Chrome; no browser download needed)
 playwright>=1.49
 
+# Phase 6: AI manager (official SDKs; a provider without an API key in .env is simply skipped)
+anthropic>=2.14         # Claude
+openai>=3.60            # ChatGPT models
+google-genai>=3.6       # Gemini
+pypdf>=4.0              # reading PDF text (sizes, and for the local model)
+
 # Optional extras live in their own files:
 #   requirements-wakeword.txt  openWakeWord (only useful with a trained models/onyx.onnx)
 #   requirements-dev.txt       pytest
