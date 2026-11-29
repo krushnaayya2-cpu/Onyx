@@ -84,7 +84,12 @@ TOOL_RULES: dict[str, Rule] = {
     "copy_to_clipboard": "clipboard", "wifi_status": "read", "wifi": _wifi,
     # media / web / screen / notes
     "media_control": "media", "youtube_search": "open", "web_search": "read", "read_webpage": "read",
-    "open_website": "open", "describe_screen": "read", "click_on": _click, "remember": "note",
+    "open_website": "open", "describe_screen": "read", "click_on": _click,
+    # memory
+    "remember": "note", "recall": "read", "forget": "delete", "add_todo": "note", "list_todos": "read",
+    "complete_todo": "note", "set_reminder": "note", "list_reminders": "read", "cancel_reminder": "note",
+    "dismiss_alarm": "note", "snooze_alarm": "note", "daily_briefing": "read", "export_memory": "create",
+    "wipe_memory": "delete",
 }
 
 

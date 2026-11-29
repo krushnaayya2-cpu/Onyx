@@ -19,7 +19,9 @@ import config
 import intents
 import phrases
 from brain import Brain, BrainError
-from safety import audit_log, context
+from memory import context as memory_context
+from memory import conversation, notes, reminders, speech
+from safety import audit_log, context, rules
 from safety import confirm as safe_confirm
 from safety import requests as guard
 from safety.killswitch import is_stop, kill
@@ -65,6 +67,7 @@ class Assistant:
         self.voice_ready = threading.Event()  # set once the mic is calibrated
         self.expecting_answer = threading.Event()  # a yes/no question is waiting
         self.answers: "queue.Queue[str]" = queue.Queue()
+        self._said: list[str] = []  # what Onyx said for the current command (conversation log)
         kill.on_trigger(self._on_kill)
 
     def _on_kill(self) -> None:
@@ -77,6 +80,7 @@ class Assistant:
                 break
         if self.expecting_answer.is_set():
             self.answers.put("")
+        reminders.dismiss_ringing()  # "stop" also silences an alarm
         if not self.busy.is_set():
             self.state.set_mode("idle")
 
@@ -101,7 +105,9 @@ class Assistant:
             except queue.Empty:
                 continue
             try:
+                self._said = []
                 self.handle(cmd)
+                self._log_conversation(cmd)
                 if kill.halted:
                     self.speaker.say(phrases.say("stopped", self.last_lang), self.last_lang)
             except Exception:
@@ -124,7 +130,8 @@ class Assistant:
             if wm.matched:
                 text = wm.command
         kill.reset()  # a new command starts with the switch released
-        context.set_command(text, cmd.source)
+        context.set_command(text, cmd.source, lang)
+        self._command_text = text
         log.info("command [%s/%s]: %s", cmd.source, lang, text)
         if cmd.source == "voice":
             self.printer(f"You: {redact(text)}")
@@ -151,7 +158,9 @@ class Assistant:
     def _quick(self, intent: "intents.Intent") -> None:
         """Run a matched everyday command; most take milliseconds, so act first, then talk."""
         self.last_lang = intent.lang
+        context.set_lang(intent.lang)
         result = run_tool(intent.tool, intent.args, confirm=self.confirm)
+        self._remember_task(intent.tool, intent.args, result)
         if result and not result.ok:
             self.printer(f"  ({result.message})")
             self._speak(intents.fail_reply(intent), intent.lang)
@@ -162,14 +171,21 @@ class Assistant:
 
     def _agent(self, text: str, lang: str) -> None:
         """Ask the brain; run the tool it picks; show it info/failures so it can answer or continue."""
-        reply = self._think(text, lang)
+        try:
+            ctx = memory_context.build(text)  # date/time + only the relevant memories
+        except Exception:
+            log.exception("memory context failed")
+            ctx = ""
+        reply = self._think(text, lang, context=ctx)
         steps = 0
         while reply is not None and reply.tool and not kill.halted:
             lang = reply.lang or lang
             self.last_lang = lang
+            context.set_lang(lang)
             result = run_tool(reply.tool, reply.args, confirm=self.confirm)
             if result is None:
                 return
+            self._remember_task(reply.tool, reply.args, result)
             if not result.ok:
                 self.printer(f"  ({result.message})")
             if result.message.startswith("stopped") or kill.halted:
@@ -186,14 +202,14 @@ class Assistant:
                 if not result.ok:
                     self._speak(phrases.say("tool_failed", lang), lang)
                 return
-            reply = self._think("", lang, (reply.tool, result.ok, result.message))
+            reply = self._think("", lang, (reply.tool, result.ok, result.message), context=ctx)
 
-    def _think(self, text: str, lang: str, tool_result=None):
+    def _think(self, text: str, lang: str, tool_result=None, context: str = ""):
         """Stream one brain reply, speaking sentences as they arrive. None on error."""
         self.state.set_mode("thinking")
         reply_lang, reply = lang, None
         try:
-            for kind, value in self.brain.think(text, lang, tool_result=tool_result):
+            for kind, value in self.brain.think(text, lang, tool_result=tool_result, context=context):
                 if kill.halted:
                     return None  # stop listening to the model mid-sentence
                 if kind == "sentence":
@@ -211,6 +227,38 @@ class Assistant:
         if reply is not None:
             reply.lang = reply.lang or reply_lang
         return reply
+
+    # --- memory ---------------------------------------------------------------------
+    _TASK_CATEGORIES = {"open", "create", "organise", "delete", "run_program", "send", "post", "submit",
+                        "install", "settings", "power", "network_off"}
+
+    def _remember_task(self, tool: str, args: dict, result) -> None:
+        """Past tasks ("opened Resume 2026.pdf") become searchable memories."""
+        if not (config.TASK_MEMORY and result is not None and result.ok):
+            return
+        try:
+            if rules.category(tool, args) in self._TASK_CATEGORIES:
+                notes.add(f"{getattr(self, '_command_text', '')} -> {result.message}", "task", self.last_lang)
+        except Exception:
+            log.exception("could not record task")
+
+    def _log_conversation(self, cmd: "Command") -> None:
+        try:
+            conversation.log_turn("user", cmd.text)
+            if self._said:
+                conversation.log_turn("onyx", " ".join(self._said))
+            conversation.maybe_summarize(self.brain.summarize)
+        except Exception:
+            log.exception("conversation log failed")
+
+    def announce(self, r) -> None:
+        """Called by the reminder scheduler when something is due."""
+        lang = r.lang if r.lang in config.LANGUAGES else self.last_lang
+        text = speech.announce(r.text, r.kind, r.due_dt, lang, r.late_by)
+        self.printer(f"  ⏰ {text}")
+        if config.CHIME:
+            self.speaker.chime()
+        self.speaker.say(text, lang)
 
     # --- confirmation -------------------------------------------------------------
     def confirm(self, tool, args: dict, english: str) -> bool:
@@ -244,6 +292,7 @@ class Assistant:
     def _speak(self, text: str, lang: str) -> None:
         if kill.halted:
             return  # after "stop", nothing more is said (except "Stopped.")
+        self._said.append(text)
         self.speaker.say(text, lang if lang in config.VOICES else config.DEFAULT_LANG)
 
     # --- voice ----------------------------------------------------------------

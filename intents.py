@@ -390,7 +390,14 @@ _WINDOW_WORDS = {_nfc(k): v for k, v in _WINDOW_WORDS.items()}
 
 def match(text: str, lang_hint: str = "en") -> Optional[Intent]:
     text = _devanagari_digits(_nfc(text)).strip().rstrip(".!?।").strip()
-    if not text or len(tokens(text)) > 9:
+    if not text:
+        return None
+    from memory import intents as memory_intents
+    if len(tokens(text)) <= 20:
+        it = memory_intents.match(text, lang_hint)  # reminders, to-dos, briefing, remember...
+        if it:
+            return it
+    if len(tokens(text)) > 9:
         return None  # long sentences are real requests for the brain
     low = text.lower()
     for name, tool, patterns in RULES:

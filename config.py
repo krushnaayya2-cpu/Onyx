@@ -167,6 +167,23 @@ STOP_WORDS = ["stop", "stop it", "cancel", "abort", "enough", "bas", "ruko", "ru
               "बस", "रुको", "रुक जाओ", "रुकिए", "थांब", "थांबा", "थांबव", "स्टॉप", "बंद करो", "बंद कर"]
 AUDIT_ARG_CHARS = 300  # long arguments are cut in the audit log
 
+# --- Memory and reminders (Phase 4) -----------------------------------------------
+# Embedding model for "search by meaning" ("ollama pull paraphrase-multilingual").
+# Multilingual (Hindi/Marathi/English). Better but bigger: "bge-m3". "" = keyword search only.
+EMBED_MODEL = _env("EMBED_MODEL", "paraphrase-multilingual")
+EMBED_TIMEOUT = 5.0
+MEMORY_TOP_K = 4  # memories put into the brain's prompt (only if relevant enough)
+MEMORY_MIN_SCORE = 0.45  # 0..1 relevance needed
+TASK_MEMORY = True  # remember what Onyx did ("opened resume.pdf") for "what did I do yesterday?"
+SUMMARY_EVERY = 8  # conversation turns between summary updates
+SUMMARY_MAX_CHARS = 600
+REMINDER_MISSED_HOURS = 12  # reminders missed while the PC was off are announced if newer than this
+ALARM_REPEATS = 3  # an alarm rings this many times unless you say stop / "I'm up"
+ALARM_REPEAT_SECONDS = 60
+SNOOZE_MINUTES = 5
+BRIEFING_TODOS = 5
+CHIME = True  # a short tone before reminders and alarms
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

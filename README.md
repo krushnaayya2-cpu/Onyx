@@ -11,8 +11,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 1 | Working voice loop, wake word, low latency, no echo, mic calibration, typed fallback | ✅ Done (needs your test on Windows) |
 | 2 | Full PC control (tools/) | ✅ Done (needs your test on Windows) |
 | 3 | Safety layer | ✅ Done |
-| 4 | Memory and reminders | Next |
-| 5 | Browser agent | Planned |
+| 4 | Memory and reminders | ✅ Done |
+| 5 | Browser agent | Next |
 | 6 | AI manager (Claude / Gemini / ChatGPT) | Planned |
 | 7 | Skills (self-improvement) | Planned |
 | 8 | Language and voice quality | Planned |
@@ -25,6 +25,7 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
    ```powershell
    ollama pull qwen2.5:3b      # the brain
    ollama pull qwen2.5vl:3b    # optional: lets Onyx look at the screen
+   ollama pull paraphrase-multilingual   # memory search by meaning (Hindi/Marathi/English)
    ```
 3. In this folder:
    ```powershell
@@ -62,6 +63,10 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   | Media | "pause the music", "next song", "अगला गाना", "पुढचं गाणं", "play Arijit Singh on YouTube", "youtube pe bhajan chalao" |
   | Screen | "what's on my screen?", "what does this error say?", "click the Save button" (asks first) |
   | Web | "search the web for Pune weather", "open wikipedia.org", "summarise this page …" |
+  | Reminders | "kal subah 7 vajta uthav", "remind me in 10 minutes to call mom", "शाम साढ़े 6 बजे दवाई याद दिलाना", "दर सोमवारी सकाळी 9 वाजता मीटिंगची आठवण करून दे", "every day at 8 am drink water", "what are my reminders?", "cancel the alarm" |
+  | Memory | "remember that my sister's name is Priya", "याद रखना कि…", "…लक्षात ठेव", "what did I say about the car?", "forget that" (asks first) |
+  | To-dos | "add milk to my list", "मेरी लिस्ट में दूध लाना जोड़ो", "यादीत भाजी टाक", "what's on my to-do list?", "milk is done" / "दूध लाना हो गया" |
+  | Briefing | "what's my day like?", "आज का प्लान", "आजचं नियोजन सांग" |
 
 - **Stop everything:** say **"Onyx stop"** (or "रुको", "थांबा", "बस"), type `stop`, press **Ctrl+Alt+Esc**, or pick *Stop everything* in the circle's right-click menu. (While Onyx is talking its mic is off to avoid echo, so use the hotkey or wait for the sentence to end. Talking over Onyx comes in Phase 8.)
 - **Risky actions ask first.** These always ask aloud first: deleting, sleep, turning Wi-Fi off, running a program (.exe, .bat, .ps1, shortcuts…) and clicking by sight. Answer "yes / haan / हाँ / होय / हो" or "no / nahi / नको". Silence, an unclear answer, or anything mixed counts as **no**.
@@ -99,6 +104,30 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## Memory and reminders (Phase 4)
+
+Everything lives in one local file, `data/onyx.db` (SQLite), so it survives restarts.
+
+| What | How |
+|---|---|
+| Facts and notes | "Remember …" saves them. The brain also saves lasting facts you mention (names, family, likes). Search is **by meaning** using a local multilingual embedding model in Ollama (`EMBED_MODEL`, default `paraphrase-multilingual`): "what did I say about my vehicle?" finds "my car is a blue Swift", and a Hindi question finds an English note. Without the model, search falls back to keywords that work across scripts. |
+| Past tasks | What Onyx did for you (opened, created, moved, deleted…) is remembered too, so "what did I do with the report yesterday?" works. Volume, media and lookups are not recorded. |
+| To-dos | Add, list, tick off. |
+| Reminders and alarms | Times in English, Hindi, Marathi and Hinglish: "kal subah 7 vajta uthav", "साढ़े 6", "सवा आठ", "पौने नौ", "दीड वाजता", "परवा दुपारी", "in 10 minutes", "every Monday at 9", "weekdays at 9 am". With no AM/PM, Onyx picks the next sensible time (never the middle of the night unless it's an alarm). Reminders are spoken in the language you set them in, after a short chime. |
+| Alarms | They ring again every minute (3 times) until you say "I'm up" / "उठ गया" / "उठलो" / "stop", or "snooze". |
+| Missed reminders | Reminders missed while the PC was off are announced at the next start (if from the last 12 hours) and listed in the briefing. |
+| Conversation | A short summary is kept and updated in the background every 8 turns, so Onyx keeps the thread across restarts. Secrets are removed first. |
+| Briefing | Date, the rest of today's reminders, missed ones, and your to-dos, in your language. |
+
+**What the brain sees:** only the date and time, the few memories that are relevant to *this* command (by meaning, above `MEMORY_MIN_SCORE`), and the conversation summary. These go in the message, not the system prompt, so Ollama's cache stays warm.
+
+**Forget, export, wipe:**
+- "Forget that" removes the last thing saved; "forget what I said about the car" finds it by meaning. Onyx reads the exact memory back and asks first.
+- "Export my memory" writes a JSON file to Documents. `python main.py --export-memory` does the same from the command line.
+- "Erase all your memory" asks first and keeps a backup file. `python main.py --wipe-memory` asks you to type YES.
+
+**Why not Chroma?** It brings in about 20 packages, and its default embedding model is English-only and downloaded on first use. A few thousand memories in SQLite with numpy cosine search is instant, adds no new dependencies, and uses the Ollama you already have.
 
 ## Safety (Phase 3)
 
@@ -164,6 +193,7 @@ Everything is in `config.py`: Ollama model and URL, Whisper size and device, wak
 - Better Hindi/Marathi recognition: `ONYX_WHISPER_MODEL=medium` (needs a GPU to be fast).
 - A smarter brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b` (needs about 8 GB of RAM).
 - Add an app: add an entry to `APPS` with its exe (or URI) and spoken names. Most installed apps work already through the Start Menu.
+- Memory settings: `EMBED_MODEL`, `MEMORY_TOP_K`, `MEMORY_MIN_SCORE`, `TASK_MEMORY`, `SUMMARY_EVERY`, `REMINDER_MISSED_HOURS`, `ALARM_REPEATS`, `ALARM_REPEAT_SECONDS`, `SNOOZE_MINUTES`, `CHIME`.
 - Safety settings: `SAFETY_CONFIRM`, `SAFETY_BLOCK`, `KILL_HOTKEY` (`""` turns it off), `STOP_WORDS`, `CONFIRM_TIMEOUT`.
 - Phase 2 settings: `WRITE_ROOTS`, `EXECUTABLE_EXTS`, `SCREENSHOT_DIR`, `VOLUME_STEP`, `BRIGHTNESS_STEP`, `VISION_MODEL`, `SCREEN_CLICK_CONFIRM`, `MAX_TOOL_STEPS`, `CONFIRM_TIMEOUT`.
 
@@ -196,6 +226,19 @@ Phase 3 adds:
 - `tests/test_safety.py`: every risky call × 4 ways of not saying yes, and the call must never run. Also: blocked categories can't be unlocked, secrets in 3 languages, audit contents, log redaction, kill switch, request refusals, and a scan of the code for shell execution.
 - `tests/test_killswitch_loop.py`: stopping a running multi-step command by typing and by voice, and "रुको" as the answer to a question.
 - A real Ctrl+Alt+Esc press on Windows.
+
+Phase 4 adds:
+- `tests/test_timeparse.py`: 36 phrasings in 4 languages, and repeats.
+- `tests/test_memory.py`:
+  - memory survives a restart, and old Phase 1 notes are migrated
+  - search by meaning, including a Hindi question finding an English fact, using a fake embedding model with a small meaning space
+  - keyword fallback, and only relevant memories reaching the prompt
+  - forget, export, wipe, to-dos, the conversation summary, past tasks
+- `tests/test_reminders.py`:
+  - a reminder fires **within 0.5 s of its due time** on the real clock
+  - reminders survive a restart, and missed ones are caught up at the next start
+  - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
+  - Marathi and Hindi end to end
 
 GitHub Actions (`.github/workflows/onyx.yml`) runs everything on Windows with Python 3.10 and on Linux with every push that touches `onyx/`.
 
@@ -236,6 +279,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
 
+### Phase 4 acceptance test (on your PC)
+
+1. "Onyx, remember that my sister's name is Priya". Quit, start again, and ask "मेरी बहन का नाम क्या है?". The answer should be Priya.
+2. "Onyx, remind me in 2 minutes to stretch". Two minutes later: a chime and "Reminder: stretch."
+3. "Onyx, kal subah 7 vajta uthav". Onyx confirms in Marathi. At 7:00 the alarm rings until you say "उठलो".
+4. "Onyx, add milk to my list", then "what's my day like?".
+5. "Onyx, forget that", then "haan".
+
 ### Phase 3 acceptance test (on your PC)
 
 1. "Onyx, delete test.txt", then say "haan": it goes to the Recycle Bin. Try again and say "nahi" (or stay silent): nothing is deleted.
@@ -260,6 +311,8 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 | "vision model not installed" | `ollama pull qwen2.5vl:3b`, or set `ONYX_VISION_MODEL` to another vision model, e.g. `llava`. |
 | Onyx picks the wrong tool | Try a bigger brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b`. Everyday commands use the fast path and don't depend on the model. |
 | Volume changes in steps, not exact | `pip install pycaw` (it's in `requirements.txt`). Without it, Onyx falls back to the volume keys. |
+| Memory search only matches exact words | `ollama pull paraphrase-multilingual` (or set `ONYX_EMBED_MODEL` to another embedding model such as `bge-m3`). Old memories are re-embedded automatically. |
+| A reminder was set for the wrong time | Say the AM/PM or the part of day ("subah", "शाम", "रात्री"). Send me the exact sentence and I'll add it to the time-parser tests. |
 | "kill-switch hotkey unavailable" | Another program uses Ctrl+Alt+Esc. Set `ONYX_KILL_HOTKEY=ctrl+alt+f12` (any modifier plus a key). |
 | A normal sentence was refused as a payment | Rephrase it, or tell me the sentence and I'll narrow the pattern in `safety/requests.py`. |
 | Devanagari shows as `???` in the terminal | Use Windows Terminal. Onyx switches the console to UTF-8 itself. |
@@ -284,6 +337,18 @@ safety/
   audit_log.py  one JSON line per action
   killswitch.py "Onyx stop" and friends
   hotkey.py     Ctrl+Alt+Esc
+memory/
+  db.py         one SQLite file; schema; migrates Phase 1 notes
+  notes.py      facts / notes / past tasks; search by meaning + keywords
+  embed.py      Ollama embeddings (falls back to keywords)
+  todos.py      the to-do list
+  reminders.py  reminders, alarms and the scheduler that fires them on time
+  timeparse.py  "kal subah 7 vajta", "साढ़े 6 बजे", "in 10 minutes", "every Monday"
+  speech.py     how times, reminders and the briefing are said in three languages
+  intents.py    instant reminder / to-do / briefing / remember / forget commands
+  context.py    the memory lines the brain gets with each request
+  conversation.py  conversation log and running summary
+  backup.py     export and wipe
 tools/
   registry.py   @tool decorator; run_tool applies the safety layer to every call
   winapi.py     the only file that calls Win32 (ctypes)
@@ -295,7 +360,7 @@ tools/
   media.py      media keys, YouTube search
   screen.py     describe the screen, click by sight (logged)
   web.py        web search, read a page, open a site
-  notes.py      remember (Phase 4 replaces this with full memory)
+  memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/
   mic.py        microphone stream with echo gate
   vad.py        speech detection and auto-calibration

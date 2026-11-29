@@ -110,6 +110,9 @@ def main() -> int:
     ap.add_argument("--no-orb", action="store_true", help="don't show the circle")
     ap.add_argument("--check", action="store_true", help="check dependencies and exit")
     ap.add_argument("-v", "--verbose", action="store_true", help="show log messages in the console")
+    ap.add_argument("--export-memory", nargs="?", const="", metavar="FILE",
+                    help="save everything Onyx remembers to a JSON file and exit")
+    ap.add_argument("--wipe-memory", action="store_true", help="erase all memory (asks first; keeps a backup)")
     args = ap.parse_args()
 
     utf8_console()
@@ -118,6 +121,20 @@ def main() -> int:
     enable_dpi_awareness()  # real pixels: screenshots and clicks line up on scaled displays
     if args.check:
         return check()
+    if args.export_memory is not None:
+        from memory import backup
+        print(f"  Saved to {backup.export(args.export_memory or None)}")
+        return 0
+    if args.wipe_memory:
+        from memory import backup
+        c = backup.counts()
+        answer = input(f"  Erase {sum(c.values())} memory items (facts, to-dos, reminders, conversation)? "
+                       "Type YES to confirm: ")
+        if answer.strip() != "YES":
+            print("  Nothing erased.")
+            return 1
+        print(f"  Erased. Backup kept at {backup.wipe()}")
+        return 0
 
     from assistant import Assistant
     from brain import Brain, BrainError
@@ -158,6 +175,12 @@ def main() -> int:
             speaker.say(phrases.say("no_mic", config.DEFAULT_LANG), config.DEFAULT_LANG)
 
         threading.Thread(target=assistant.worker_loop, name="worker", daemon=True).start()
+        # Reminders: announce any missed while Onyx was off, then keep time.
+        from memory import reminders
+        from memory.notes import embed_pending
+        reminders.scheduler = reminders.Scheduler(assistant.announce)
+        reminders.scheduler.start()
+        threading.Thread(target=embed_pending, name="embed", daemon=True).start()
         typed = config.TEXT_INPUT and textinput.start(assistant, state)
         state.set_mode("idle")
         if voice:

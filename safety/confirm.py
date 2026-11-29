@@ -65,6 +65,16 @@ QUESTIONS = {
         "mr": "स्क्रीनवर {target} वर क्लिक करू का? हो किंवा नाही?",
     },
 }
+QUESTIONS["forget"] = {
+    "en": "Should I forget this: \"{memory}\"? Yes or no?",
+    "hi": "क्या मैं यह भूल जाऊँ: \"{memory}\"? हाँ या ना?",
+    "mr": "मी हे विसरू का: \"{memory}\"? हो किंवा नाही?",
+}
+QUESTIONS["wipe_memory"] = {
+    "en": "Should I erase everything I remember about you, your to-dos and reminders? I'll keep a backup file. Yes or no?",
+    "hi": "क्या मैं आपके बारे में याद सब कुछ, लिस्ट और रिमाइंडर मिटा दूँ? बैकअप फ़ाइल रखूँगी। हाँ या ना?",
+    "mr": "तुमच्याबद्दल लक्षात ठेवलेलं सगळं, यादी आणि आठवणी पुसून टाकू का? बॅकअप फाइल ठेवेन. हो किंवा नाही?",
+}
 GENERIC = {
     "en": "I'm about to {what}. Should I go ahead? Yes or no?",
     "hi": "मैं यह करने वाली हूँ: {what}। करूँ? हाँ या ना?",
@@ -93,6 +103,13 @@ def question(tool: str, args: dict, english: str, lang: str) -> str:
     shown = dict(args)
     if "path" in args:
         shown["name"], shown["where"] = _where(args["path"], lang)
+    if tool == "forget":
+        try:
+            from tools.memory import resolve_forget
+            m = resolve_forget(args.get("what", ""))
+            shown["memory"] = m.text if m else args.get("what", "")
+        except Exception:
+            shown["memory"] = args.get("what", "")
     t = QUESTIONS.get(tool)
     if t:
         try:

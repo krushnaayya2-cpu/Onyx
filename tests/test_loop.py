@@ -153,12 +153,12 @@ def test_random_speech_does_nothing(rig):
 def test_brain_reply_streams_and_runs_tool(rig):
     rig.ollama.reply = ('{"lang": "en", "say": "Sure, I will remember that. Anything else?", '
                         '"tool": "remember", "args": {"text": "dentist on Friday"}}')
-    rig.speak("Onyx remember my dentist is on Friday", "en")
+    rig.speak("Onyx please keep in mind that my dentist is on Friday", "en")
     assert wait_for(lambda: len(rig.synth.spoken) == 2)
     assert idle(rig)
     assert [s for s, _ in rig.synth.spoken] == ["Sure, I will remember that.", "Anything else?"]
-    from tools.notes import recent_notes
-    assert recent_notes() == ["dentist on Friday"]
+    from memory import notes
+    assert [m.text for m in notes.all_memories()] == ["dentist on Friday"]
 
 
 def test_no_echo_mic_is_deaf_while_speaking(rig):

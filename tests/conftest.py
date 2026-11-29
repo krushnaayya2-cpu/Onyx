@@ -20,6 +20,33 @@ def tmp_data(tmp_path, monkeypatch):
     return tmp_path
 
 
+# A tiny "meaning" space for tests: words that mean the same thing (in any
+# language) share a direction, so search-by-meaning can be tested without a model.
+CONCEPTS = [
+    {"car", "vehicle", "गाड़ी", "गाडी", "कार", "swift", "bike", "scooter", "drive"},
+    # (the fake has no grammar, so inflected forms like बहिणीचं are listed; a real model doesn't need that)
+    {"sister", "बहन", "बहीण", "बहिणीचं", "बहिणीचे", "sibling", "priya", "family"},
+    {"vegetarian", "शाकाहारी", "food", "eat", "meat", "diet", "खाना", "जेवण"},
+    {"doctor", "dentist", "डॉक्टर", "appointment", "clinic", "hospital"},
+    {"birthday", "जन्मदिन", "वाढदिवस", "born", "anniversary"},
+    {"wifi", "password", "router", "internet", "network"},
+    {"office", "work", "job", "ऑफिस", "company", "boss", "manager"},
+    {"medicine", "दवाई", "औषध", "tablet", "pills"},
+]
+
+
+def fake_embedding(text: str) -> list:
+    import re as _re
+    words = [w for w in _re.split(r"[\s,.!?'’:;।]+", text.lower()) if w]
+    v = [0.0] * (len(CONCEPTS) + 1)
+    for w in words:
+        for i, c in enumerate(CONCEPTS):
+            if w in c or w.rstrip("s") in c:
+                v[i] += 1.0
+    v[-1] = 0.15  # a little shared direction, like real embeddings have
+    return v
+
+
 class FakeOllama:
     """A real HTTP server speaking enough of the Ollama API for tests.
 
@@ -33,6 +60,8 @@ class FakeOllama:
         self.chunk = 7
         self.models = [config.OLLAMA_MODEL]
         self.requests = []
+        self.embed_requests = []
+        self.embed_models = [config.EMBED_MODEL]
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -48,6 +77,19 @@ class FakeOllama:
 
             def do_POST(self):
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/embed":
+                    outer.embed_requests.append(data)
+                    if data.get("model") not in outer.embed_models:
+                        self.send_response(404)
+                        self.end_headers()
+                        self.wfile.write(b'{"error":"model not found, try pulling it first"}')
+                        return
+                    body = json.dumps({"embeddings": [fake_embedding(t) for t in data["input"]]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 outer.requests.append(data)
                 if data.get("model") not in outer.models:
                     self.send_response(404)

@@ -58,6 +58,10 @@ Rules:
 - If a tool failed, say simply what went wrong. Don't retry the same thing.
 - Prefer direct tools. Use describe_screen / click_on only when nothing else fits.
 - File names: "documents", "downloads", "desktop" etc. mean the user's folders.
+- Memory: when the user tells you a lasting fact about themselves (name, family, likes, plans), call
+  remember with it, written in a short clear sentence. Use recall for "what did I say about...".
+  Use facts from the CONTEXT block only when they help; never invent memories.
+- Reminders: call set_reminder with "when" in the user's own words, e.g. "kal subah 7 baje".
 
 Tools:
 {tools}
@@ -213,8 +217,25 @@ class Brain:
         except requests.RequestException as e:
             log.warning("warm-up failed: %s", e)
 
+    def summarize(self, old: str, turns: str) -> Optional[str]:
+        """Rewrite the running conversation summary (short, factual, English)."""
+        prompt = ("Update this summary of a conversation between a user and their assistant Onyx. "
+                  "Keep it under 80 words, factual, in English. Keep names, plans and open requests; "
+                  "drop small talk. Never include passwords or numbers like card or account numbers.\n\n"
+                  f"Current summary: {old or '(none)'}\n\nNew messages:\n{turns}\n\nNew summary:")
+        try:
+            r = requests.post(f"{self.url}/api/chat", json={
+                "model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
+                "keep_alive": config.OLLAMA_KEEP_ALIVE, "options": {"temperature": 0.2}},
+                timeout=config.OLLAMA_TIMEOUT)
+            r.raise_for_status()
+            return r.json().get("message", {}).get("content", "").strip() or None
+        except (requests.RequestException, ValueError) as e:
+            log.info("summary skipped: %s", e)
+            return None
+
     def think(self, user_text: str, lang_hint: str = "en",
-              tool_result: Optional[tuple[str, bool, str]] = None) -> Iterator[tuple[str, object]]:
+              tool_result: Optional[tuple[str, bool, str]] = None, context: str = "") -> Iterator[tuple[str, object]]:
         """Yield ("sentence", (text, lang or None)) as they stream, then ("reply", Reply).
 
         With tool_result=(tool, ok, message) the model sees what its last tool
@@ -228,7 +249,10 @@ class Brain:
             content = f"{user_text}\n(detected language: {lang_hint})"
         messages = [{"role": "system", "content": system_prompt()}]
         messages += self.history[-2 * config.HISTORY_TURNS:]
-        messages.append({"role": "user", "content": content})
+        # Date/time and relevant memories go in the user message, not the system prompt,
+        # so Ollama can keep reusing its cache of the (unchanging) system prompt.
+        sent = f"CONTEXT\n{context}\nEND CONTEXT\n\n{content}" if context else content
+        messages.append({"role": "user", "content": sent})
         body = {
             "model": self.model,
             "messages": messages,

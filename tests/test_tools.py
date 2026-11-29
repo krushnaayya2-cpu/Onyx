@@ -50,7 +50,5 @@ def test_unknown_tool_and_bad_args():
 def test_remember_saves_to_sqlite():
     assert tools.run_tool("remember", {"text": "My meeting is at 10"}).ok
     assert not tools.run_tool("remember", {"text": "   "}).ok
-    rows = sqlite3.connect(config.DB_PATH).execute("SELECT text FROM notes").fetchall()
+    rows = sqlite3.connect(config.DB_PATH).execute("SELECT text FROM memories").fetchall()
     assert rows == [("My meeting is at 10",)]
-    from tools.notes import recent_notes
-    assert recent_notes() == ["My meeting is at 10"]

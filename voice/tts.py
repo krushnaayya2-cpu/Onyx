@@ -107,6 +107,20 @@ class Speaker:
             self.state.speaking = True
         self._synth_q.put((text, lang))
 
+    def chime(self) -> None:
+        """A short two-note tone (before reminders and alarms)."""
+        sr = 24000
+        notes = []
+        for freq, dur in ((880, 0.12), (1320, 0.2)):
+            t = np.arange(int(sr * dur)) / sr
+            env = np.minimum(1, np.minimum(t / 0.01, (dur - t) / 0.05))
+            notes.append(0.35 * np.sin(2 * np.pi * freq * t) * env)
+        pcm = (np.concatenate(notes) * 32767).astype(np.int16)
+        with self._cv:
+            self._pending += 1
+            self.state.speaking = True
+        self._play_q.put((pcm, sr))
+
     def wait(self, timeout: Optional[float] = None) -> bool:
         """Block until everything queued has been spoken."""
         end = None if timeout is None else time.monotonic() + timeout
