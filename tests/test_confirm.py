@@ -39,9 +39,11 @@ def test_risky_tools_cannot_run_unconfirmed(name, monkeypatch, win):
 
 
 def test_every_confirm_tool_has_spoken_questions():
-    from safety.confirm import QUESTIONS
+    from safety.confirm import BROWSER_CLICK, QUESTIONS
+    for lang in ("en", "hi", "mr"):
+        assert lang in BROWSER_CLICK  # browser_click's question reads back the filled form
     for name, t in TOOLS.items():
-        if t.confirm:
+        if t.confirm and name != "browser_click":
             for lang in ("en", "hi", "mr"):
                 assert name in QUESTIONS and lang in QUESTIONS[name], name
 

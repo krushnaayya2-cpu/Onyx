@@ -97,6 +97,8 @@ class FakeOllama:
                     self.wfile.write(b'{"error":"model not found"}')
                     return
                 text = outer.replies.pop(0) if outer.replies else outer.reply
+                if callable(text):  # a scripted "brain" that looks at the conversation so far
+                    text = text(data)
                 if data.get("stream") is False:  # e.g. vision calls
                     body = json.dumps({"message": {"role": "assistant", "content": text}, "done": True}).encode()
                     self.send_response(200)

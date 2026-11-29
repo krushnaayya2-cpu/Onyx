@@ -16,6 +16,9 @@ Send2Trash>=1.8         # delete = Recycle Bin, never permanent
 pycaw>=20230407; sys_platform == "win32"                    # exact volume control
 screen-brightness-control>=0.20; sys_platform == "win32"    # brightness
 
+# Phase 5: browser agent (drives your installed Chrome; no browser download needed)
+playwright>=1.49
+
 # Optional extras live in their own files:
 #   requirements-wakeword.txt  openWakeWord (only useful with a trained models/onyx.onnx)
 #   requirements-dev.txt       pytest

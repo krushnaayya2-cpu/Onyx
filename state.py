@@ -9,7 +9,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-MODES = ("idle", "listening", "thinking", "speaking")
+MODES = ("idle", "listening", "thinking", "speaking", "working")  # working = acting in the browser
 
 
 @dataclass

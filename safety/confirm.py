@@ -75,6 +75,29 @@ QUESTIONS["wipe_memory"] = {
     "hi": "क्या मैं आपके बारे में याद सब कुछ, लिस्ट और रिमाइंडर मिटा दूँ? बैकअप फ़ाइल रखूँगी। हाँ या ना?",
     "mr": "तुमच्याबद्दल लक्षात ठेवलेलं सगळं, यादी आणि आठवणी पुसून टाकू का? बॅकअप फाइल ठेवेन. हो किंवा नाही?",
 }
+BROWSER_CLICK = {
+    "en": "{filled}Should I click \"{name}\"? Yes or no?",
+    "hi": "{filled}क्या मैं \"{name}\" दबाऊँ? हाँ या ना?",
+    "mr": "{filled}\"{name}\" दाबू का? हो किंवा नाही?",
+}
+FILLED = {"en": "I've filled in: {x}. ", "hi": "मैंने भरा है: {x}। ", "mr": "मी भरलं आहे: {x}. "}
+
+
+def _browser_question(args: dict, lang: str) -> str:
+    """Before submitting/sending/posting: read back exactly what is filled in."""
+    from browser import classify
+    from browser.controller import controller
+    from tools.browser import filled_summary
+    el = classify.element(controller.snapshot, args.get("ref")) or {}
+    items = filled_summary()
+    shown = ", ".join(f"{k}: {v}" for k, v in items[:8])
+    if len(items) > 8:
+        shown += {"en": f", and {len(items) - 8} more", "hi": f", और {len(items) - 8} और",
+                  "mr": f", आणि आणखी {len(items) - 8}"}[lang]
+    filled = (FILLED.get(lang) or FILLED["en"]).format(x=shown) if items else ""
+    return (BROWSER_CLICK.get(lang) or BROWSER_CLICK["en"]).format(filled=filled, name=el.get("name") or "it")
+
+
 GENERIC = {
     "en": "I'm about to {what}. Should I go ahead? Yes or no?",
     "hi": "मैं यह करने वाली हूँ: {what}। करूँ? हाँ या ना?",
@@ -103,6 +126,11 @@ def question(tool: str, args: dict, english: str, lang: str) -> str:
     shown = dict(args)
     if "path" in args:
         shown["name"], shown["where"] = _where(args["path"], lang)
+    if tool == "browser_click":
+        try:
+            return _browser_question(args, lang if lang in ("en", "hi", "mr") else "en")
+        except Exception:
+            pass
     if tool == "forget":
         try:
             from tools.memory import resolve_forget

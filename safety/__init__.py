@@ -19,8 +19,21 @@ class Verdict:
     reason: str = ""
 
 
+def _keys(value) -> list[str]:
+    """All dict keys, nested too ({"fields": {"Password": ...}} -> fields, Password)."""
+    out = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            out.append(str(k))
+            out += _keys(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            out += _keys(v)
+    return out
+
+
 def check(tool: str, args: dict) -> Verdict:
-    secret_args = [k for k in args if sensitive.is_secret_field(str(k))]
+    secret_args = [k for k in _keys(args) if sensitive.is_secret_field(k)]
     kinds = sensitive.contains(args)
     if secret_args or kinds:
         what = ", ".join(kinds) if kinds else "a " + secret_args[0]

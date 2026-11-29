@@ -184,6 +184,19 @@ SNOOZE_MINUTES = 5
 BRIEFING_TODOS = 5
 CHIME = True  # a short tone before reminders and alarms
 
+# --- Browser agent (Phase 5) ------------------------------------------------------
+# Chrome refuses automation of your everyday profile (since Chrome 136), so Onyx uses
+# its own Chrome profile: sign in to your sites there once and it stays signed in.
+BROWSER_PROFILE_DIR = _env("BROWSER_PROFILE_DIR", str(DATA_DIR / "browser-profile"))
+BROWSER_CHANNEL = _env("BROWSER_CHANNEL", "chrome")  # chrome | msedge | "" (Playwright's Chromium)
+BROWSER_EXECUTABLE = _env("BROWSER_EXECUTABLE", "")  # a specific browser exe (overrides the channel)
+BROWSER_HEADLESS = _env("BROWSER_HEADLESS", False)
+BROWSER_SEARCH_URL = _env("BROWSER_SEARCH_URL", "https://www.google.com/search?q={q}")
+BROWSER_TIMEOUT_MS = 15000
+BROWSER_MAX_STEPS = 12  # tool steps allowed for one web task
+BROWSER_NARRATE = True  # say a few words ("Opening irctc.co.in") as it works
+USER_ACTION_TIMEOUT = 180.0  # seconds to wait while you type a password / solve a CAPTCHA
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

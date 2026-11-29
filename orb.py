@@ -145,6 +145,15 @@ class Orb:
                 rr = base * (1.1 + phase * 1.1)
                 fade = (1 - phase) * (0.5 + 0.5 * self._smooth)
                 c.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, width=2, outline=_mix(_BG, color, fade))
+        elif mode == "working":
+            # Acting in the browser: three dots orbiting a steady core.
+            self._glow(cx, cy, base * 0.9, color, 0.65)
+            ring = base * 1.4
+            for k in range(3):
+                a = t * 2.4 + k * 2 * math.pi / 3
+                x, y = cx + ring * math.cos(a), cy + ring * math.sin(a)
+                d = base * 0.16
+                c.create_oval(x - d, y - d, x + d, y + d, outline="", fill=_mix(_BG, color, 0.95))
         else:  # idle: slow breathing, ~5 s per breath
             b = 0.5 + 0.5 * math.sin(t * 2 * math.pi / 5)
             self._glow(cx, cy, base * (0.92 + 0.06 * b), color, 0.45 + 0.25 * b)

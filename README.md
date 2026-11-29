@@ -12,8 +12,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 2 | Full PC control (tools/) | ✅ Done (needs your test on Windows) |
 | 3 | Safety layer | ✅ Done |
 | 4 | Memory and reminders | ✅ Done |
-| 5 | Browser agent | Next |
-| 6 | AI manager (Claude / Gemini / ChatGPT) | Planned |
+| 5 | Browser agent | ✅ Done |
+| 6 | AI manager (Claude / Gemini / ChatGPT) | Next |
 | 7 | Skills (self-improvement) | Planned |
 | 8 | Language and voice quality | Planned |
 | 9 | Polish, tray, installer | Planned |
@@ -67,6 +67,7 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   | Memory | "remember that my sister's name is Priya", "याद रखना कि…", "…लक्षात ठेव", "what did I say about the car?", "forget that" (asks first) |
   | To-dos | "add milk to my list", "मेरी लिस्ट में दूध लाना जोड़ो", "यादीत भाजी टाक", "what's on my to-do list?", "milk is done" / "दूध लाना हो गया" |
   | Briefing | "what's my day like?", "आज का प्लान", "आजचं नियोजन सांग" |
+  | Browser | "open irctc.co.in", "search for train tickets to Pune and open the first result", "fill this form with my details", "scroll down", "go back", "what's on this page?" |
 
 - **Stop everything:** say **"Onyx stop"** (or "रुको", "थांबा", "बस"), type `stop`, press **Ctrl+Alt+Esc**, or pick *Stop everything* in the circle's right-click menu. (While Onyx is talking its mic is off to avoid echo, so use the hotkey or wait for the sentence to end. Talking over Onyx comes in Phase 8.)
 - **Risky actions ask first.** These always ask aloud first: deleting, sleep, turning Wi-Fi off, running a program (.exe, .bat, .ps1, shortcuts…) and clicking by sight. Answer "yes / haan / हाँ / होय / हो" or "no / nahi / नको". Silence, an unclear answer, or anything mixed counts as **no**.
@@ -104,6 +105,36 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## Browser agent (Phase 5)
+
+Onyx drives **your installed Chrome** with Playwright. It opens sites, searches, reads pages, clicks, scrolls and fills forms. While it works, the circle shows orbiting dots and Onyx says a few words ("Opening irctc.co.in", "फ़ॉर्म भर रही हूँ").
+
+**Your Chrome profile.** Since Chrome 136, Chrome refuses to be automated on your everyday default profile. This is a deliberate security change against cookie-stealing malware, so no tool can use that profile any more.
+- Onyx uses its own Chrome profile (`data/browser-profile`).
+- The first time a site needs you to be logged in, sign in yourself in the Onyx Chrome window. It stays signed in after that, like a second Chrome profile.
+- Your passwords never pass through Onyx.
+
+**How it understands pages.**
+- Every visible link, button and field gets a number and its accessible name (label, placeholder or ARIA name), like a screen reader would see it: `[5] textbox 'Full name' (required)`, `[9] combobox 'City' options: Mumbai, Pune`, `[12] button 'Submit application' (submits the form)`.
+- The model acts on those numbers.
+- `browser_fill_form` matches your labels to the page's fields itself, picking dropdown options and radio choices.
+- On pages with nothing readable (canvas apps, images), it takes a screenshot and asks the vision model instead.
+
+**What it will and won't do on a page.** Every click and keystroke is classified first:
+
+| On the page | Onyx… |
+|---|---|
+| Links, ordinary buttons, filling normal fields | does it (and logs it) |
+| Submit / Apply / Register / Send / Post / Delete | reads back exactly what's filled ("I've filled in: Full name: Asha Patil, City: Pune… Should I click Submit application?") and waits for your yes |
+| Password, OTP, PIN, CVV, card-number fields | never types them. Says "please type that yourself, then say done", waits, then carries on |
+| CAPTCHA | asks you to solve it, waits for "done" |
+| Pay / Buy now / Place order / Checkout | stops and leaves the payment to you |
+| Graded or proctored tests and quizzes | reads them if asked, but won't answer them. Offers to help you study instead |
+
+Every page action (open, read, click, type, select, scroll) is written to the audit log with the URL. Typed values are redacted if they look secret.
+
+**Settings:** `BROWSER_CHANNEL` (`chrome`, `msedge`, or `""` for Playwright's Chromium), `BROWSER_PROFILE_DIR`, `BROWSER_HEADLESS`, `BROWSER_SEARCH_URL`, `BROWSER_MAX_STEPS`, `BROWSER_NARRATE`, `USER_ACTION_TIMEOUT`.
 
 ## Memory and reminders (Phase 4)
 
@@ -240,6 +271,11 @@ Phase 4 adds:
   - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
   - Marathi and Hindi end to end
 
+Phase 5 adds `tests/test_browser.py`, which drives a real headless browser against a small local test website (`tests/site/`: a search page, a job-application form, a login page, a checkout, a CAPTCHA page, an online exam, a canvas page):
+- **Acceptance through the whole assistant:** search → open the result → read → fill the form → Onyx reads back every field and asks → "haan" submits exactly those values, "nahi" submits nothing.
+- **Hand-offs:** a password typed by the user, payment stopped (in Hindi), the exam refused with a study offer.
+- **Also:** field matching, the screenshot fallback, logging, recovering after you close the browser, and click classification.
+
 GitHub Actions (`.github/workflows/onyx.yml`) runs everything on Windows with Python 3.10 and on Linux with every push that touches `onyx/`.
 
 Some commands go to the model rather than the fast path. For those, the tests check what happens after the model picks a tool. Whether your local model picks the right tool is what the hands-on test below checks.
@@ -279,6 +315,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
 
+### Phase 5 acceptance test (on your PC)
+
+1. `pip install -r requirements.txt`. Playwright uses your installed Chrome, so no browser download is needed.
+2. "Onyx, open wikipedia.org and search for Pune". A Chrome window opens, and the circle shows orbiting dots.
+3. Open any simple form (e.g. a Google Form you made) and say "Onyx, fill this form with my name and email". Onyx fills it, reads back what it filled, and asks before submitting. Say "nahi": nothing is sent.
+4. On a login page: Onyx asks you to type the password yourself and continues when you say "done".
+5. Open `data/logs/audit-*.jsonl`: every page action is there.
+
 ### Phase 4 acceptance test (on your PC)
 
 1. "Onyx, remember that my sister's name is Priya". Quit, start again, and ask "मेरी बहन का नाम क्या है?". The answer should be Priya.
@@ -311,6 +355,9 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 | "vision model not installed" | `ollama pull qwen2.5vl:3b`, or set `ONYX_VISION_MODEL` to another vision model, e.g. `llava`. |
 | Onyx picks the wrong tool | Try a bigger brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b`. Everyday commands use the fast path and don't depend on the model. |
 | Volume changes in steps, not exact | `pip install pycaw` (it's in `requirements.txt`). Without it, Onyx falls back to the volume keys. |
+| "couldn't start chrome" | Install Google Chrome, or set `ONYX_BROWSER_CHANNEL=msedge` to use Edge, or `ONYX_BROWSER_CHANNEL=` and run `python -m playwright install chromium`. |
+| A site says I'm logged out | Log in once in the Onyx Chrome window. It remembers you from then on. |
+| Onyx clicks the wrong thing on a complex site | Say "read the page" first, or use a bigger model (Phase 6 adds cloud models for hard tasks). Nothing risky can happen without your yes. |
 | Memory search only matches exact words | `ollama pull paraphrase-multilingual` (or set `ONYX_EMBED_MODEL` to another embedding model such as `bge-m3`). Old memories are re-embedded automatically. |
 | A reminder was set for the wrong time | Say the AM/PM or the part of day ("subah", "शाम", "रात्री"). Send me the exact sentence and I'll add it to the time-parser tests. |
 | "kill-switch hotkey unavailable" | Another program uses Ctrl+Alt+Esc. Set `ONYX_KILL_HOTKEY=ctrl+alt+f12` (any modifier plus a key). |
@@ -337,6 +384,10 @@ safety/
   audit_log.py  one JSON line per action
   killswitch.py "Onyx stop" and friends
   hotkey.py     Ctrl+Alt+Esc
+browser/
+  controller.py one thread runs Playwright; open, read, click, type, select, scroll
+  snapshot.js   numbers the page's elements and names them (accessibility-style)
+  classify.py   what a click/keystroke would do: pay, CAPTCHA, secret, submit, exam
 memory/
   db.py         one SQLite file; schema; migrates Phase 1 notes
   notes.py      facts / notes / past tasks; search by meaning + keywords
@@ -360,6 +411,7 @@ tools/
   media.py      media keys, YouTube search
   screen.py     describe the screen, click by sight (logged)
   web.py        web search, read a page, open a site
+  browser.py    browser_open / search / read / click / type / fill_form / select / scroll / look
   memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/
   mic.py        microphone stream with echo gate

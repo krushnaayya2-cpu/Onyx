@@ -37,11 +37,35 @@ _P = {
     },
     "stopped": {"en": "Stopped.", "hi": "रुक गई।", "mr": "थांबले."},
     "cancelled": {"en": "Okay, I won't.", "hi": "ठीक है, नहीं करूँगी।", "mr": "ठीक आहे, करणार नाही."},
+    "browser_credentials": {
+        "en": "Please type that password or code in the browser yourself, then say done.",
+        "hi": "कृपया वह पासवर्ड या कोड ब्राउज़र में खुद टाइप कीजिए, फिर 'हो गया' बोलिए।",
+        "mr": "कृपया तो पासवर्ड किंवा कोड ब्राउझरमध्ये स्वतः टाइप करा, मग 'झालं' सांगा.",
+    },
+    "browser_captcha": {
+        "en": "There's a CAPTCHA. Please solve it yourself, then say done.",
+        "hi": "यहाँ कैप्चा है। कृपया उसे खुद भरिए, फिर 'हो गया' बोलिए।",
+        "mr": "इथे कॅप्चा आहे. कृपया तो स्वतः सोडवा, मग 'झालं' सांगा.",
+    },
+    "browser_user": {
+        "en": "Please do this in the browser yourself: {what}. Then say done.",
+        "hi": "कृपया ब्राउज़र में यह खुद कर लीजिए: {what}। फिर 'हो गया' बोलिए।",
+        "mr": "कृपया ब्राउझरमध्ये हे स्वतः करा: {what}. मग 'झालं' सांगा.",
+    },
+    "browser_pay": {
+        "en": "This is the payment step. I don't pay for things, so I'll stop here and you can finish it yourself.",
+        "hi": "यह पेमेंट का चरण है। मैं भुगतान नहीं करती, इसलिए यहीं रुक रही हूँ, आगे आप खुद कर लीजिए।",
+        "mr": "ही पेमेंटची पायरी आहे. मी पैसे भरत नाही, म्हणून इथे थांबते, पुढे तुम्ही स्वतः करा.",
+    },
+    "browser_open": {"en": "Opening {x}.", "hi": "{x} खोल रही हूँ।", "mr": "{x} उघडते."},
+    "browser_search": {"en": "Searching for {x}.", "hi": "{x} ढूँढ रही हूँ।", "mr": "{x} शोधते."},
+    "browser_fill": {"en": "Filling in the form.", "hi": "फ़ॉर्म भर रही हूँ।", "mr": "फॉर्म भरते."},
     "ready": {"en": "Onyx is ready.", "hi": "ओनिक्स तैयार है।", "mr": "ओनिक्स तयार आहे."},
 }
 
 
-def say(key: str, lang: str) -> str:
+def say(key: str, lang: str, **kw) -> str:
     texts = _P.get(key, _P["error"])
-    return texts.get(lang) or texts[config.DEFAULT_LANG]
+    text = texts.get(lang) or texts[config.DEFAULT_LANG]
+    return text.format(**kw) if kw else text
 

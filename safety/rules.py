@@ -26,6 +26,7 @@ CATEGORIES: dict[str, str] = {
     "lock": ALLOW,          # lock the screen
     "network_on": ALLOW,    # reconnect Wi-Fi
     "clipboard": ALLOW,
+    "fill": ALLOW,          # typing into ordinary web form fields (never secrets: see "credentials")
     # Ask first: say exactly what will happen and wait for a clear yes.
     "delete": CONFIRM,
     "send": CONFIRM,        # messages, email (Phase 5+)
@@ -71,6 +72,27 @@ def _click(args: dict) -> str:
     return "screen_click" if config.SCREEN_CLICK_CONFIRM else "read"
 
 
+def _page():
+    from browser.controller import controller
+    return controller.snapshot
+
+
+def _browser_click(args: dict) -> str:
+    from browser import classify
+    return classify.click_category(_page(), args.get("ref"))
+
+
+def _browser_type(args: dict) -> str:
+    from browser import classify
+    cat = classify.type_category(_page(), args.get("ref"))
+    return "fill" if cat == "open" else cat
+
+
+def _browser_fill(args: dict) -> str:
+    from browser import classify
+    return "exam" if classify.is_exam(_page()) else "fill"
+
+
 TOOL_RULES: dict[str, Rule] = {
     # apps / windows
     "open_app": "open", "switch_to_app": "open", "close_app": "window", "list_open_apps": "read",
@@ -90,6 +112,11 @@ TOOL_RULES: dict[str, Rule] = {
     "complete_todo": "note", "set_reminder": "note", "list_reminders": "read", "cancel_reminder": "note",
     "dismiss_alarm": "note", "snooze_alarm": "note", "daily_briefing": "read", "export_memory": "create",
     "wipe_memory": "delete",
+    # browser: decided by what the click/typing would do on the current page
+    "browser_open": "open", "browser_search": "read", "browser_read": "read", "browser_look": "read",
+    "browser_click": _browser_click, "browser_type": _browser_type, "browser_fill_form": _browser_fill,
+    "browser_select": _browser_fill, "browser_check": _browser_fill, "browser_scroll": "read",
+    "browser_back": "open", "browser_wait_for_user": "read", "browser_close": "window",
 }
 
 

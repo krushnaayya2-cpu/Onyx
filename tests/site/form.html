@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Onyx Test — Job application</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:2em auto}label{display:block;margin-top:1em}</style></head>
+<body>
+<nav><a href="/">Home</a> · <a href="/about">About us</a></nav>
+<h1>Job application</h1>
+<p>Apply for the position of Assistant Developer. Fields marked * are required.</p>
+<form action="/submit" method="get">
+  <label for="name">Full name *</label><input id="name" name="full_name" required>
+  <label for="email">Email address *</label><input id="email" name="email" type="email" required>
+  <label for="phone">Phone number</label><input id="phone" name="phone" type="tel" placeholder="10-digit mobile">
+  <label for="city">City</label>
+  <select id="city" name="city"><option value="">Choose…</option><option>Mumbai</option><option>Pune</option><option>Nagpur</option></select>
+  <fieldset><legend>Experience</legend>
+    <label><input type="radio" name="exp" value="0"> Fresher</label>
+    <label><input type="radio" name="exp" value="1-3"> 1-3 years</label>
+    <label><input type="radio" name="exp" value="3+"> More than 3 years</label>
+  </fieldset>
+  <label for="cover">Cover letter</label><textarea id="cover" name="cover" rows="4"></textarea>
+  <label><input type="checkbox" name="terms" value="yes"> I agree to the terms</label>
+  <button type="submit">Submit application</button>
+</form>
+</body></html>

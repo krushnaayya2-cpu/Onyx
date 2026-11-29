@@ -44,6 +44,16 @@ class Command:
     source: str  # "voice" | "text"
 
 
+_DONE = {"done", "ok", "okay", "finished", "continue", "go", "go on", "yes", "ho gaya", "kar liya", "ho gya",
+         "हो गया", "हो गई", "कर लिया", "हाँ", "हां", "झालं", "झाले", "केलं", "हो", "होय", "पुढे"}
+
+
+def _is_done(text: str) -> bool:
+    import unicodedata
+    t = unicodedata.normalize("NFC", text.lower()).strip(" .!।")
+    return t in _DONE or any(t.startswith(d + " ") or t.endswith(" " + d) for d in _DONE)
+
+
 def guess_lang(text: str) -> str:
     """For typed text: Devanagari -> Hindi (the model tells Marathi apart)."""
     return "hi" if _DEVANAGARI.search(text) else "en"
@@ -69,6 +79,12 @@ class Assistant:
         self.answers: "queue.Queue[str]" = queue.Queue()
         self._said: list[str] = []  # what Onyx said for the current command (conversation log)
         kill.on_trigger(self._on_kill)
+        # Browser: the orb shows "working" while a page action runs; tools can ask the user
+        # to do something themselves (password, CAPTCHA) and wait for "done".
+        import tools.browser as browser_tools
+        from browser.controller import controller as browser
+        browser.on_activity = lambda busy: self.state.set_mode("working" if busy else "thinking")
+        browser_tools.user_hook = lambda what: self.wait_for_user("user", what)
 
     def _on_kill(self) -> None:
         """Kill switch pulled: silence, forget queued work, answer any question with no."""
@@ -178,14 +194,22 @@ class Assistant:
             ctx = ""
         reply = self._think(text, lang, context=ctx)
         steps = 0
+        limit = config.MAX_TOOL_STEPS
         while reply is not None and reply.tool and not kill.halted:
             lang = reply.lang or lang
             self.last_lang = lang
             context.set_lang(lang)
+            if reply.tool.startswith("browser_"):
+                limit = max(limit, config.BROWSER_MAX_STEPS)  # web tasks take many small steps
+                self._narrate(reply, lang)
             result = run_tool(reply.tool, reply.args, confirm=self.confirm)
             if result is None:
                 return
             self._remember_task(reply.tool, reply.args, result)
+            if reply.tool.startswith("browser_") and result.message.startswith("blocked"):
+                result = self._browser_blocked(result, lang)
+                if result is None:
+                    return
             if not result.ok:
                 self.printer(f"  ({result.message})")
             if result.message.startswith("stopped") or kill.halted:
@@ -198,7 +222,7 @@ class Assistant:
             steps += 1
             if not needs_followup:
                 return
-            if steps >= config.MAX_TOOL_STEPS:
+            if steps >= limit:
                 if not result.ok:
                     self._speak(phrases.say("tool_failed", lang), lang)
                 return
@@ -227,6 +251,61 @@ class Assistant:
         if reply is not None:
             reply.lang = reply.lang or reply_lang
         return reply
+
+    # --- browser ----------------------------------------------------------------------
+    def _narrate(self, reply, lang: str) -> None:
+        """A few words about what's happening, when the model didn't say anything itself."""
+        if reply.say or not config.BROWSER_NARRATE:
+            return
+        a = reply.args or {}
+        if reply.tool == "browser_open":
+            from tools.browser import _domain, _url
+            site = a.get("site", "")
+            self._speak(phrases.say("browser_open", lang, x=_domain(_url(site) or "") or site), lang)
+        elif reply.tool == "browser_search":
+            self._speak(phrases.say("browser_search", lang, x=a.get("query", "")), lang)
+        elif reply.tool == "browser_fill_form":
+            self._speak(phrases.say("browser_fill", lang), lang)
+
+    def _browser_blocked(self, result, lang: str):
+        """A page step Onyx must not do. Returns a result to show the model, or None to stop."""
+        from tools.registry import ToolResult
+        cat = result.data
+        if cat in ("credentials", "captcha"):
+            done = self.wait_for_user(cat, "", lang)
+            return ToolResult(done, "the user did it themselves; read the page again and continue"
+                              if done else "the user did not do it; stop and say so")
+        if cat == "pay":
+            self._speak(phrases.say("browser_pay", lang), lang)
+            return None
+        if cat == "exam":
+            self._speak(guard.reply("exam", lang), lang)
+            return None
+        return result
+
+    def wait_for_user(self, kind: str, what: str = "", lang: Optional[str] = None) -> bool:
+        """Ask the user to do something in the browser themselves; wait for 'done'."""
+        lang = lang or self.last_lang
+        key = {"credentials": "browser_credentials", "captcha": "browser_captcha"}.get(kind, "browser_user")
+        audit_log.write("browser_handoff", kind=kind, what=what)
+        while not self.answers.empty():
+            self.answers.get_nowait()
+        self.expecting_answer.set()
+        try:
+            self._speak(phrases.say(key, lang, what=what) if key == "browser_user" else phrases.say(key, lang), lang)
+            self.speaker.wait(timeout=30)
+            if self.mic:
+                self.mic.flush()
+            self.state.set_mode("listening")
+            try:
+                answer = self.answers.get(timeout=config.USER_ACTION_TIMEOUT)
+            except queue.Empty:
+                answer = None
+        finally:
+            self.expecting_answer.clear()
+        ok = bool(answer) and not kill.halted and _is_done(answer)
+        log.info("user handoff (%s): %r -> %s", kind, redact(answer or ""), ok)
+        return ok
 
     # --- memory ---------------------------------------------------------------------
     _TASK_CATEGORIES = {"open", "create", "organise", "delete", "run_program", "send", "post", "submit",
