@@ -97,6 +97,8 @@ def main() -> int:
 
     utf8_console()
     setup_logging(args.verbose)
+    from orb import enable_dpi_awareness
+    enable_dpi_awareness()  # real pixels: screenshots and clicks line up on scaled displays
     if args.check:
         return check()
 
@@ -166,8 +168,7 @@ def main() -> int:
     orb = None
     if not args.no_orb:
         try:
-            from orb import Orb, enable_dpi_awareness
-            enable_dpi_awareness()
+            from orb import Orb
             orb = Orb(state)
         except Exception as e:  # no display / tkinter missing
             log.warning("orb unavailable: %s", e)

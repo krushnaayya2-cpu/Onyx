@@ -1,10 +1,21 @@
-# Onyx core (Python 3.10+, Windows 10/11, CPU is fine; a CUDA GPU is used automatically)
+# Onyx (Python 3.10+, Windows 10/11, CPU is fine; a CUDA GPU is used automatically)
+
+# Phase 1: voice
 faster-whisper>=1.0.3   # speech to text (bundles Silero VAD); pulls in ctranslate2 + numpy
 numpy>=1.24
 sounddevice>=0.4.6      # microphone + speaker (PortAudio is bundled in the Windows wheel)
 edge-tts>=6.1.10        # neural voices for en-IN / hi-IN / mr-IN (needs internet)
 miniaudio>=1.59         # decodes edge-tts MP3 without ffmpeg
-requests>=2.31          # talks to Ollama
+requests>=2.31          # Ollama + web pages
+
+# Phase 2: PC control
+psutil>=5.9             # battery, CPU, memory, process names
+Pillow>=10.0            # screenshots
+pyperclip>=1.8          # clipboard
+Send2Trash>=1.8         # delete = Recycle Bin, never permanent
+pycaw>=20230407; sys_platform == "win32"                    # exact volume control
+screen-brightness-control>=0.20; sys_platform == "win32"    # brightness
+
 # Optional extras live in their own files:
 #   requirements-wakeword.txt  openWakeWord (only useful with a trained models/onyx.onnx)
 #   requirements-dev.txt       pytest

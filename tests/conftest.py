@@ -29,6 +29,7 @@ class FakeOllama:
 
     def __init__(self):
         self.reply = '{"lang": "en", "say": "Hello.", "tool": null, "args": {}}'
+        self.replies = []  # if set, used one per request (multi-step tests)
         self.chunk = 7
         self.models = [config.OLLAMA_MODEL]
         self.requests = []
@@ -53,10 +54,17 @@ class FakeOllama:
                     self.end_headers()
                     self.wfile.write(b'{"error":"model not found"}')
                     return
+                text = outer.replies.pop(0) if outer.replies else outer.reply
+                if data.get("stream") is False:  # e.g. vision calls
+                    body = json.dumps({"message": {"role": "assistant", "content": text}, "done": True}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.end_headers()
-                text = outer.reply
                 for i in range(0, len(text), outer.chunk):
                     line = {"message": {"role": "assistant", "content": text[i:i + outer.chunk]}, "done": False}
                     self.wfile.write((json.dumps(line) + "\n").encode())
@@ -65,7 +73,7 @@ class FakeOllama:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def close(self):
         self.server.shutdown()
@@ -80,8 +88,53 @@ def ollama():
 
 @pytest.fixture
 def launched(monkeypatch):
-    """Capture app launches instead of starting real programs."""
-    import tools
+    """Capture app/file/URL launches instead of starting real programs."""
+    import tools.apps
     calls = []
-    monkeypatch.setattr(tools, "launcher", calls.append)
+    monkeypatch.setattr(tools.apps, "launcher", calls.append)
+    monkeypatch.setattr(config, "ALLOW_START_MENU_APPS", False)  # only the allowlist, unless a test adds some
     return calls
+
+
+class FakeWin:
+    """Stands in for tools.winapi: a list of windows and a log of every call."""
+
+    def __init__(self):
+        from tools.winapi import Window
+        self.Window = Window
+        self.windows = []
+        self.fg = None
+        self.calls = []
+
+    def add(self, hwnd, title, exe):
+        self.windows.append(self.Window(hwnd, title, 1000 + hwnd, exe))
+        if self.fg is None:
+            self.fg = hwnd
+
+    def install(self, monkeypatch):
+        from tools import winapi
+        rec = lambda name: (lambda *a: self.calls.append((name, *a)))
+        monkeypatch.setattr(winapi, "list_windows", lambda: list(self.windows))
+        monkeypatch.setattr(winapi, "foreground", lambda: self.fg)
+        monkeypatch.setattr(winapi, "work_area", lambda h: (0, 0, 1920, 1040))
+        for name in ("show", "close", "focus", "move", "press", "combo", "click", "lock", "sleep"):
+            monkeypatch.setattr(winapi, name, rec(name))
+        return self
+
+
+@pytest.fixture
+def win(monkeypatch):
+    return FakeWin().install(monkeypatch)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A fake user folder with the usual subfolders; Onyx's 'home' for file tools."""
+    from tools import paths, winapi
+    h = tmp_path / "home"
+    for d in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"):
+        (h / d).mkdir(parents=True)
+    monkeypatch.setattr(paths, "home", lambda: h)
+    monkeypatch.setattr(winapi, "known_folder", lambda name: None)
+    monkeypatch.setattr(config, "WRITE_ROOTS", [])
+    return h

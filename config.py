@@ -125,6 +125,37 @@ APPS = {
     "terminal": {"target": "wt.exe", "aliases": ["terminal", "windows terminal", "टर्मिनल"]},
 }
 
+# --- PC control (Phase 2) -----------------------------------------------------
+# Apps found in the Start Menu may be opened too (things you installed yourself).
+ALLOW_START_MENU_APPS = _env("ALLOW_START_MENU_APPS", True)
+# Files: Onyx may create/move/rename/delete only inside these folders.
+# Reading is allowed anywhere you can read. Empty = your user folder.
+WRITE_ROOTS: list[str] = []
+FILE_SEARCH_MAX_ENTRIES = 80_000  # stop a search after this many files...
+FILE_SEARCH_SECONDS = 4.0  # ...or this long
+FILE_SKIP_DIRS = {"appdata", "node_modules", ".git", "__pycache__", "$recycle.bin", ".venv", "venv",
+                  "site-packages", "windows", "program files", "program files (x86)", "programdata"}
+READ_MAX_CHARS = 3000  # how much of a file / web page the model gets to see
+# Opening these runs code, so it needs a spoken "yes" first.
+EXECUTABLE_EXTS = {".exe", ".msi", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+                   ".wsh", ".scr", ".com", ".pif", ".reg", ".hta", ".cpl", ".jar", ".lnk", ".url"}
+SCREENSHOT_DIR = _env("SCREENSHOT_DIR", "")  # empty = Pictures\Screenshots
+VOLUME_STEP = 10  # percent per "volume up"
+BRIGHTNESS_STEP = 20
+# Screen understanding: a vision model in Ollama ("ollama pull qwen2.5vl:3b").
+VISION_MODEL = _env("VISION_MODEL", "qwen2.5vl:3b")
+VISION_MAX_SIDE = 1280  # screenshots are scaled down to this before the model sees them
+SCREEN_CLICK_CONFIRM = _env("SCREEN_CLICK_CONFIRM", True)  # ask before clicking by sight
+# Web (no login, no API key).
+WEB_SEARCH_URL = "https://html.duckduckgo.com/html/"
+YOUTUBE_SEARCH_URL = "https://www.youtube.com/results?search_query={q}"
+WEB_TIMEOUT = 10.0
+WEB_RESULTS = 5
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Onyx/0.2"
+# A command may take several tool steps (find a file, then open it).
+MAX_TOOL_STEPS = 3
+CONFIRM_TIMEOUT = 8.0  # seconds to wait for a spoken yes/no
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

@@ -157,8 +157,8 @@ def test_brain_reply_streams_and_runs_tool(rig):
     assert wait_for(lambda: len(rig.synth.spoken) == 2)
     assert idle(rig)
     assert [s for s, _ in rig.synth.spoken] == ["Sure, I will remember that.", "Anything else?"]
-    import tools
-    assert tools.recent_notes() == ["dentist on Friday"]
+    from tools.notes import recent_notes
+    assert recent_notes() == ["dentist on Friday"]
 
 
 def test_no_echo_mic_is_deaf_while_speaking(rig):
@@ -175,7 +175,7 @@ def test_no_echo_mic_is_deaf_while_speaking(rig):
 
 def test_ollama_down_is_spoken_and_loop_survives(rig, monkeypatch):
     rig.a.brain.url = "http://127.0.0.1:9"
-    rig.speak("Onyx what is the time", "en")
+    rig.speak("Onyx tell me a joke", "en")
     assert wait_for(lambda: rig.synth.spoken)
     assert "Ollama" in rig.synth.spoken[0][0]
     assert idle(rig)

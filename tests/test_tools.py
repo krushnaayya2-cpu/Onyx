@@ -8,6 +8,7 @@ def test_tools_are_registered_and_described():
     assert {"open_app", "remember"} <= set(tools.TOOLS)
     desc = tools.describe_tools()
     assert "open_app(name)" in desc and "remember(text)" in desc
+    assert "find_files(name, folder?) (info)" in desc  # optional args and info tools are marked
 
 
 def test_open_app_launches_allowlisted_target(launched):
@@ -29,10 +30,11 @@ def test_open_app_refuses_unknown_and_never_runs_it(launched):
     assert launched == []
 
 
-def test_launch_failure_is_reported_not_raised(monkeypatch):
+def test_launch_failure_is_reported_not_raised(monkeypatch, launched):
     def boom(target):
         raise FileNotFoundError(target)
-    monkeypatch.setattr(tools, "launcher", boom)
+    import tools.apps
+    monkeypatch.setattr(tools.apps, "launcher", boom)
     r = tools.run_tool("open_app", {"name": "chrome"})
     assert not r.ok and "could not start" in r.message
 
@@ -50,4 +52,5 @@ def test_remember_saves_to_sqlite():
     assert not tools.run_tool("remember", {"text": "   "}).ok
     rows = sqlite3.connect(config.DB_PATH).execute("SELECT text FROM notes").fetchall()
     assert rows == [("My meeting is at 10",)]
-    assert tools.recent_notes() == ["My meeting is at 10"]
+    from tools.notes import recent_notes
+    assert recent_notes() == ["My meeting is at 10"]

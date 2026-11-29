@@ -17,7 +17,8 @@ from typing import Iterator, Optional
 import requests
 
 import config
-import tools
+import tools  # registers all tools
+from tools.registry import describe_tools
 
 log = logging.getLogger("onyx.brain")
 
@@ -36,39 +37,55 @@ class Reply:
     tool: Optional[str] = None
     args: dict = field(default_factory=dict)
     lang: Optional[str] = None
+    more: bool = False  # the model wants to see the tool result and continue
 
 
-SYSTEM_PROMPT = """You are Onyx, a voice assistant running on the user's Windows PC.
+SYSTEM_PROMPT = """You are Onyx, a voice assistant that controls the user's Windows PC.
 The user speaks English, Hindi, Marathi or a mix (Hinglish). Reply in the SAME language
 the user used: English in Latin script, Hindi and Marathi in Devanagari.
 
 Answer with ONLY a JSON object, keys in this order:
-{{"lang": "en" or "hi" or "mr", "say": "what you will say aloud", "tool": tool name or null, "args": {{...}}}}
+{{"lang": "en" or "hi" or "mr", "say": "what you will say aloud", "tool": tool name or null, "args": {{...}}, "more": false}}
 
-Rules for "say": one or two short spoken sentences. No lists, no URLs, no code, no emoji.
-Use a tool only when the user asks for an action. Never invent tools.
+Rules:
+- "say": one or two short spoken sentences. No lists, no URLs, no file paths, no code, no emoji.
+- Use a tool only when the user asks for an action or for information you don't have. Never invent tools or args.
+- Tools marked (info) return information. For them set "say" to "" and you will get a message
+  starting with TOOL_RESULT; then answer the user from it, briefly, in their language.
+- Set "more": true if you need to see this tool's result to take another step
+  (e.g. find a file, then open it). Use exact paths from TOOL_RESULT.
+- After a TOOL_RESULT, use "tool": null unless another step is really needed.
+- If a tool failed, say simply what went wrong. Don't retry the same thing.
+- Prefer direct tools. Use describe_screen / click_on only when nothing else fits.
+- File names: "documents", "downloads", "desktop" etc. mean the user's folders.
 
 Tools:
 {tools}
 
-Apps you can open: {apps}
+Apps in the allowlist: {apps} (apps in the Start Menu work too)
 
 Examples:
 User: open notepad
-{{"lang": "en", "say": "Opening Notepad.", "tool": "open_app", "args": {{"name": "notepad"}}}}
-User: नोटपैड खोलो
-{{"lang": "hi", "say": "नोटपैड खोल रही हूँ।", "tool": "open_app", "args": {{"name": "notepad"}}}}
+{{"lang": "en", "say": "Opening Notepad.", "tool": "open_app", "args": {{"name": "notepad"}}, "more": false}}
 User: नोटपॅड उघड
-{{"lang": "mr", "say": "नोटपॅड उघडते.", "tool": "open_app", "args": {{"name": "notepad"}}}}
+{{"lang": "mr", "say": "नोटपॅड उघडते.", "tool": "open_app", "args": {{"name": "notepad"}}, "more": false}}
+User: wifi connected hai kya?
+{{"lang": "hi", "say": "", "tool": "wifi_status", "args": {{}}, "more": false}}
+TOOL_RESULT wifi_status ok: connected to HomeNet (signal 80%)
+{{"lang": "hi", "say": "हाँ, आप HomeNet से जुड़े हैं और सिग्नल अच्छा है।", "tool": null, "args": {{}}, "more": false}}
+User: open my resume
+{{"lang": "en", "say": "", "tool": "find_files", "args": {{"name": "resume"}}, "more": true}}
+TOOL_RESULT find_files ok: found 2: ~/Documents/Resume 2026.pdf; ~/Downloads/resume_old.docx
+{{"lang": "en", "say": "Opening your 2026 resume.", "tool": "open_file", "args": {{"path": "~/Documents/Resume 2026.pdf"}}, "more": false}}
 User: yaad rakhna ki meeting kal 10 baje hai
-{{"lang": "hi", "say": "ठीक है, याद रखूँगी कि मीटिंग कल दस बजे है।", "tool": "remember", "args": {{"text": "Meeting tomorrow at 10"}}}}
+{{"lang": "hi", "say": "ठीक है, याद रखूँगी।", "tool": "remember", "args": {{"text": "Meeting tomorrow at 10"}}, "more": false}}
 User: how are you?
-{{"lang": "en", "say": "I'm doing well, thanks. What can I do for you?", "tool": null, "args": {{}}}}
+{{"lang": "en", "say": "I'm doing well, thanks. What can I do for you?", "tool": null, "args": {{}}, "more": false}}
 """
 
 
 def system_prompt() -> str:
-    return SYSTEM_PROMPT.format(tools=tools.describe_tools(), apps=", ".join(config.APPS))
+    return SYSTEM_PROMPT.format(tools=describe_tools(), apps=", ".join(config.APPS))
 
 
 # --- streaming JSON helpers ------------------------------------------------------
@@ -164,7 +181,8 @@ def parse_reply(text: str) -> Reply:
         tool = None
     args = data.get("args") if isinstance(data.get("args"), dict) else {}
     lang = data.get("lang") if isinstance(data.get("lang"), str) else None
-    return Reply(str(data.get("say") or "").strip(), tool, args, (lang or "").lower()[:2] or None)
+    more = data.get("more") is True or str(data.get("more")).lower() == "true"
+    return Reply(str(data.get("say") or "").strip(), tool, args, (lang or "").lower()[:2] or None, more)
 
 
 # --- the brain ---------------------------------------------------------------
@@ -195,11 +213,22 @@ class Brain:
         except requests.RequestException as e:
             log.warning("warm-up failed: %s", e)
 
-    def think(self, user_text: str, lang_hint: str = "en") -> Iterator[tuple[str, object]]:
-        """Yield ("sentence", (text, lang or None)) as they stream, then ("reply", Reply)."""
+    def think(self, user_text: str, lang_hint: str = "en",
+              tool_result: Optional[tuple[str, bool, str]] = None) -> Iterator[tuple[str, object]]:
+        """Yield ("sentence", (text, lang or None)) as they stream, then ("reply", Reply).
+
+        With tool_result=(tool, ok, message) the model sees what its last tool
+        returned (user_text is then ignored) and answers / takes the next step.
+        """
+        if tool_result is not None:
+            name, ok, message = tool_result
+            content = (f"TOOL_RESULT {name} {'ok' if ok else 'failed'}: {message[:config.READ_MAX_CHARS + 200]}\n"
+                       f"(reply in {lang_hint})")
+        else:
+            content = f"{user_text}\n(detected language: {lang_hint})"
         messages = [{"role": "system", "content": system_prompt()}]
         messages += self.history[-2 * config.HISTORY_TURNS:]
-        messages.append({"role": "user", "content": f"{user_text}\n(detected language: {lang_hint})"})
+        messages.append({"role": "user", "content": content})
         body = {
             "model": self.model,
             "messages": messages,
@@ -239,7 +268,7 @@ class Brain:
             if rest:
                 yield "sentence", (rest, reply.lang or parser.lang)
         reply.lang = reply.lang if reply.lang in config.LANGUAGES else (parser.lang if parser.lang in config.LANGUAGES else None)
-        self.history.append({"role": "user", "content": user_text})
+        self.history.append({"role": "user", "content": content.rsplit("\n(", 1)[0]})
         self.history.append({"role": "assistant", "content": parser.buf})
         self.history = self.history[-2 * config.HISTORY_TURNS:]
         yield "reply", reply

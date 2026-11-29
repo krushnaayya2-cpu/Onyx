@@ -18,8 +18,9 @@ from typing import Callable, Optional
 import config
 import intents
 import phrases
-import tools
+from answers import is_yes
 from brain import Brain, BrainError
+from tools import TOOLS, run_tool
 from state import State
 from voice.mic import MicError, Microphone
 from voice.tts import Speaker
@@ -58,10 +59,15 @@ class Assistant:
         self.last_lang = config.DEFAULT_LANG
         self.voice_ok = False
         self.voice_ready = threading.Event()  # set once the mic is calibrated
+        self.expecting_answer = threading.Event()  # a yes/no question is waiting
+        self.answers: "queue.Queue[str]" = queue.Queue()
 
     # --- entry points --------------------------------------------------------
     def submit(self, text: str, lang: Optional[str] = None, source: str = "text") -> None:
         text = text.strip()
+        if text and self.expecting_answer.is_set():
+            self.answers.put(text)  # the reply to "Should I...? yes or no"
+            return
         if text:
             self.busy.set()
             self.commands.put(Command(text, lang or guess_lang(text), source))
@@ -104,20 +110,54 @@ class Assistant:
         if config.QUICK_INTENTS:
             intent = intents.match(text, lang)
             if intent:
-                self.last_lang = intent.lang
-                # Launching takes milliseconds, so do it first and then say how it went.
-                result = tools.run_tool(intent.tool, intent.args)
-                if result and not result.ok:
-                    self._speak(intents.fail_reply(intent.args.get("name", ""), intent.lang), intent.lang)
-                    self.printer(f"  ({result.message})")
-                else:
-                    self._speak(intent.reply, intent.lang)
+                self._quick(intent)
                 return
+        self._agent(text, lang)
 
-        reply_lang = lang
+    def _quick(self, intent: "intents.Intent") -> None:
+        """Run a matched everyday command; most take milliseconds, so act first, then talk."""
+        self.last_lang = intent.lang
+        result = run_tool(intent.tool, intent.args, confirm=self.confirm)
+        if result and not result.ok:
+            self.printer(f"  ({result.message})")
+            self._speak(intents.fail_reply(intent), intent.lang)
+            return
+        reply = intent.success_reply(result.data if result else None)
+        if reply:
+            self._speak(reply, intent.lang)
+
+    def _agent(self, text: str, lang: str) -> None:
+        """Ask the brain; run the tool it picks; show it info/failures so it can answer or continue."""
+        reply = self._think(text, lang)
+        steps = 0
+        while reply is not None and reply.tool:
+            lang = reply.lang or lang
+            self.last_lang = lang
+            result = run_tool(reply.tool, reply.args, confirm=self.confirm)
+            if result is None:
+                return
+            if not result.ok:
+                self.printer(f"  ({result.message})")
+            if result.message.startswith("cancelled"):
+                self._speak(phrases.say("cancelled", lang), lang)
+                return
+            tool = TOOLS.get(reply.tool)
+            needs_followup = (not result.ok) or (tool is not None and tool.info) or reply.more
+            steps += 1
+            if not needs_followup:
+                return
+            if steps >= config.MAX_TOOL_STEPS:
+                if not result.ok:
+                    self._speak(phrases.say("tool_failed", lang), lang)
+                return
+            reply = self._think("", lang, (reply.tool, result.ok, result.message))
+
+    def _think(self, text: str, lang: str, tool_result=None):
+        """Stream one brain reply, speaking sentences as they arrive. None on error."""
+        self.state.set_mode("thinking")
+        reply_lang, reply = lang, None
         try:
-            reply = None
-            for kind, value in self.brain.think(text, lang):
+            for kind, value in self.brain.think(text, lang, tool_result=tool_result):
                 if kind == "sentence":
                     sentence, slang = value
                     if slang in config.LANGUAGES:
@@ -129,16 +169,35 @@ class Assistant:
             log.warning("brain: %s", e)
             self.printer(f"  ({e})")
             self._speak(phrases.say(e.code, lang), lang)
-            return
+            return None
+        if reply is not None:
+            reply.lang = reply.lang or reply_lang
+        return reply
 
-        if reply is None:
-            return
-        reply_lang = reply.lang or reply_lang
-        self.last_lang = reply_lang
-        result = tools.run_tool(reply.tool, reply.args)
-        if result and not result.ok:
-            self.printer(f"  ({result.message})")
-            self._speak(phrases.say("tool_failed", reply_lang), reply_lang)
+    # --- confirmation -------------------------------------------------------------
+    def confirm(self, tool, args: dict, english: str) -> bool:
+        """Ask aloud and wait for a spoken (or typed) yes. Unclear or silent = no."""
+        lang = self.last_lang
+        question = phrases.confirm_question(tool.name, args, english, lang)
+        while not self.answers.empty():
+            self.answers.get_nowait()
+        self.expecting_answer.set()
+        try:
+            self._speak(question, lang)
+            self.speaker.wait(timeout=30)
+            if self.mic:
+                self.mic.flush()
+            self.state.set_mode("listening")
+            try:
+                answer = self.answers.get(timeout=config.CONFIRM_TIMEOUT)
+            except queue.Empty:
+                answer = None
+        finally:
+            self.expecting_answer.clear()
+        ok = is_yes(answer)
+        log.info("confirm %s(%s): answer=%r -> %s", tool.name, args, answer, "yes" if ok else "no")
+        self.state.set_mode("thinking")
+        return ok
 
     def _speak(self, text: str, lang: str) -> None:
         self.speaker.say(text, lang if lang in config.VOICES else config.DEFAULT_LANG)
@@ -177,11 +236,12 @@ class Assistant:
                     last_frame = time.monotonic()
                 continue
             last_frame = now
-            if self.state.paused or self.busy.is_set():
+            answering = self.expecting_answer.is_set()
+            if self.state.paused or (self.busy.is_set() and not answering):
                 seg.reset()
                 continue
 
-            awaiting = now < awaiting_until
+            awaiting = now < awaiting_until or answering
             if self.detector is not None and not awaiting and self.detector.feed(frame):
                 log.info("wake word (openWakeWord)")
                 awaiting_until = now + config.COMMAND_TIMEOUT
@@ -213,6 +273,9 @@ class Assistant:
                 continue
             log.info("heard [%s %.2f, %.2fs]: %s", tr.lang, tr.lang_prob, tr.seconds, tr.text)
 
+            if answering:
+                self.answers.put(tr.text)  # yes/no for confirm(); no wake word needed
+                continue
             if awaiting:
                 awaiting_until = 0.0
                 if tr.text:
