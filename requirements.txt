@@ -25,6 +25,9 @@ openai>=3.60            # ChatGPT models
 google-genai>=1.30      # Gemini (3.x needs Python 3.11+; 2.x works on 3.10)
 pypdf>=4.0              # reading PDF text (sizes, and for the local model)
 
+# Phase 8: offline voice (used when there's no internet; voices downloaded once, see README)
+piper-tts>=1.3
+
 # Optional extras live in their own files:
 #   requirements-wakeword.txt  openWakeWord (only useful with a trained models/onyx.onnx)
 #   requirements-dev.txt       pytest

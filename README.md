@@ -15,8 +15,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 5 | Browser agent | ✅ Done |
 | 6 | AI manager (Claude / Gemini / ChatGPT) | ✅ Done |
 | 7 | Skills (self-improvement) | ✅ Done |
-| 8 | Language and voice quality | Next |
-| 9 | Polish, tray, installer | Planned |
+| 8 | Language and voice quality | ✅ Done |
+| 9 | Polish, tray, installer | Next |
 
 ## Setup (Windows 10/11)
 
@@ -107,6 +107,39 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## Language and voice (Phase 8)
+
+**Your language, every time.** Onyx works out the language of each sentence from its words, because Whisper alone often hears Marathi as Hindi and Hinglish as English:
+- "आहे / नाही / काय / झालं / उद्या" mean Marathi.
+- "है / नहीं / क्या / करो / कल" mean Hindi.
+- "hai / nahi / kya / karo / kal" are Hinglish, so the reply is in Hindi.
+- "aahe / udya / vajta / uthav" are Marathi in Latin letters.
+- Mixed sentences ("माझा laptop slow झाला आहे") go by the majority. If two sentences differ, the longer, more confident one wins.
+
+The reply comes in the language you used. Inside a reply, each sentence is spoken in its own language's voice, so an English sentence in a Hindi answer gets the English voice.
+
+**Better Hindi and Marathi recognition.**
+- `WHISPER_MODEL = "auto"` uses `large-v3-turbo` when you have an NVIDIA GPU (much better for Hindi and Marathi) and `small` on CPU. Set it explicitly to override, e.g. `ONYX_WHISPER_MODEL=medium`.
+- Whisper is told which words to expect: the wake word, your allowlisted and Start Menu apps, and anything in `WHISPER_EXTRA_WORDS` (names of people, places, your company).
+- When Whisper calls something Hindi but its words are Marathi, it's transcribed again as Marathi (`WHISPER_RECHECK_MARATHI`).
+
+**Offline voice.** When the internet is down, Onyx switches to an offline voice within a sentence and tries the online voice again every minute:
+1. **Piper** neural voices, which need a one-time download:
+   ```powershell
+   python -m piper.download_voices --download-dir models/piper en_US-lessac-medium hi_IN-rohan-medium
+   ```
+   Marathi uses the Hindi voice (same script) unless you download a Marathi Piper voice and set it in `PIPER_VOICES`.
+2. **Windows' built-in voices** (SAPI). English is always there. For Hindi or Marathi, add the language with *speech* in Windows Settings → Time & language → Language.
+3. If neither works, the reply is shown as text.
+
+**Short, natural replies.** Onyx never reads out URLs, code, markdown or emoji. Code becomes "The code is on screen". A list becomes its first three items "…and 2 more". Very long replies are cut after a few sentences with "I've put the rest on screen". The full text is always printed in the terminal.
+
+**Interrupt it.** Say **"Onyx stop"** ("ओनिक्स रुको", "ओनिक्स थांब") *while Onyx is talking* and it stops mid-sentence.
+- During speech, the mic listens only for that, in short windows.
+- You need to be louder than the room noise (`BARGE_IN_LOUDER`).
+- The wake word must come first, so Onyx's own voice coming back through the speakers can't stop it ("I'll stop by later" doesn't).
+- Ctrl+Alt+Esc works too. `BARGE_IN = False` turns this off.
 
 ## Skills: learning from what worked (Phase 7)
 
@@ -320,6 +353,7 @@ Everything is in `config.py`: Ollama model and URL, Whisper size and device, wak
 - Better Hindi/Marathi recognition: `ONYX_WHISPER_MODEL=medium` (needs a GPU to be fast).
 - A smarter brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b` (needs about 8 GB of RAM).
 - Add an app: add an entry to `APPS` with its exe (or URI) and spoken names. Most installed apps work already through the Start Menu.
+- Language and voice: `WHISPER_MODEL` (`auto`), `WHISPER_EXTRA_WORDS`, `WHISPER_RECHECK_MARATHI`, `PIPER_DIR`, `PIPER_VOICES`, `OFFLINE_RETRY_SECONDS`, `SPEAK_MAX_CHARS`, `BARGE_IN`, `BARGE_IN_LOUDER`.
 - Skills: `SKILLS` (on/off). The skills themselves are the files in `data/skills/`.
 - AI manager settings: `AI_MODELS`, `AI_ROUTES`, `AI_MONTHLY_BUDGET_USD`, `AI_BUDGET_WARN`, `AI_SHARE_MEMORY`, `PRIVATE_PATHS`, `AI_ANSWERS_DIR`, `AI_LONG_CHARS`.
 - Memory settings: `EMBED_MODEL`, `MEMORY_TOP_K`, `MEMORY_MIN_SCORE`, `TASK_MEMORY`, `SUMMARY_EVERY`, `REMINDER_MISSED_HOURS`, `ALARM_REPEATS`, `ALARM_REPEAT_SECONDS`, `SNOOZE_MINUTES`, `CHIME`.
@@ -368,6 +402,15 @@ Phase 4 adds:
   - reminders survive a restart, and missed ones are caught up at the next start
   - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
   - Marathi and Hindi end to end
+
+Phase 8 adds `tests/test_language_voice.py`. It covers:
+- **Language detection:** English, Hindi, Marathi, Hinglish, Marathi in Latin letters, and mixed scripts and sentences.
+- **Speech output:** what gets said (code, URLs, lists, emoji, length), and a voice per sentence.
+- **Offline voice:** the fallback and the retry of the online voice, Piper, and text-only output.
+- **Interrupting:** "Onyx stop" / "ओनिक्स रुको" / "ओनिक्स थांब" spoken over a 3-second reply stops it within 2 s. Echo ("I'll stop by later"), a bare "stop" and quiet speech don't. Mutation-checked.
+- **Whisper:** the Marathi re-check, hints, and the model choice.
+
+A real-Windows test also checks the built-in offline voice.
 
 Phase 7 adds `tests/test_skills.py`. It covers:
 - **Acceptance:** with a model that takes 0.4 s per call, the second "open my resume" makes **0** model calls (the first made 2) and is over 4× faster.
@@ -426,6 +469,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 18. "next song"
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
+
+### Phase 8 acceptance test (on your PC)
+
+1. Say "Onyx, मला उद्या सकाळी 7 वाजता उठव". The reply is in Marathi, even if the log shows Whisper first heard Hindi.
+2. Say "Onyx, kal subah yaad dilana ki dawai leni hai". The reply is in Hindi.
+3. Ask something with a long answer ("Onyx, tell me about the history of Pune"). While it's talking, say **"Onyx stop"**: it stops mid-sentence.
+4. Download the Piper voices (above), turn off Wi-Fi, and ask the time: Onyx still speaks.
+5. Ask for code ("ask Claude to write a hello world in Python"). Onyx says "The code is on screen" and doesn't read the code aloud.
 
 ### Phase 7 acceptance test (on your PC)
 
@@ -560,7 +611,10 @@ tools/
   browser.py    browser_open / search / read / click / type / fill_form / select / scroll / look
   memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/
-  mic.py        microphone stream with echo gate
+  language.py   language per sentence (en / hi / mr / Hinglish)
+  speakable.py  turns replies into something worth hearing (no URLs/code/long lists)
+  offline_tts.py  Piper and Windows voices for when the internet is down
+  mic.py        microphone stream with echo gate (and the "Onyx stop" listener while speaking)
   vad.py        speech detection and auto-calibration
   stt.py        faster-whisper, GPU/CPU auto, language limits
   wake.py       wake word (text match / openWakeWord)

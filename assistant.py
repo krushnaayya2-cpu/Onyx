@@ -36,6 +36,7 @@ from state import State
 from voice.mic import MicError, Microphone
 from voice.tts import Speaker
 from voice.vad import Segmenter, calibrate_threshold
+from voice import language
 from voice.wake import match_wake
 
 log = logging.getLogger("onyx")
@@ -60,8 +61,16 @@ def _is_done(text: str) -> bool:
 
 
 def guess_lang(text: str) -> str:
-    """For typed text: Devanagari -> Hindi (the model tells Marathi apart)."""
-    return "hi" if _DEVANAGARI.search(text) else "en"
+    """For typed text: English, Hindi, Marathi or Hinglish, from the words used."""
+    return language.detect(text)
+
+
+def is_barge_in(text: str) -> bool:
+    """While Onyx speaks: only "Onyx stop" (or "ओनिक्स रुको"...) interrupts it."""
+    wm = match_wake(text)
+    if wm.matched:
+        return is_stop(wm.command)
+    return (not config.BARGE_IN_NEED_WAKE) and is_stop(text)
 
 
 class Assistant:
@@ -151,6 +160,9 @@ class Assistant:
             wm = match_wake(text)  # "onyx open notepad" typed works too
             if wm.matched:
                 text = wm.command
+        if cmd.source == "voice":
+            # Whisper often hears Marathi as Hindi and Hinglish as English: check the words.
+            lang = language.detect(text, lang)
         kill.reset()  # a new command starts with the switch released
         context.set_command(text, cmd.source, lang)
         self._command_text = text
@@ -521,6 +533,9 @@ class Assistant:
 
     def voice_loop(self) -> None:
         seg = self.calibrate()
+        if config.BARGE_IN:
+            threading.Thread(target=self._barge_loop, args=(seg.noise_floor,), name="barge-in",
+                             daemon=True).start()
         self.voice_ready.set()
         awaiting_until = 0.0  # >now: the next utterance is a command (no wake word needed)
         last_frame = time.monotonic()
@@ -606,6 +621,27 @@ class Assistant:
                 # Bare "Onyx": wait for the command.
                 awaiting_until = time.monotonic() + config.COMMAND_TIMEOUT
                 self.state.set_mode("listening")
+
+    def _barge_loop(self, noise_floor: float) -> None:
+        """While Onyx is speaking, listen in short windows for "Onyx stop" and cut it off."""
+        seg = Segmenter(noise_floor * config.BARGE_IN_LOUDER, silence_s=0.35, max_s=2.5)
+        while self.state.running:
+            try:
+                frame = self.mic.barge_q.get(timeout=0.5)
+            except queue.Empty:
+                seg.reset()
+                continue
+            utterance = seg.feed(frame)
+            if utterance is None:
+                continue
+            try:
+                text = self.stt.transcribe(utterance).text
+            except Exception:
+                log.exception("transcription failed (barge-in)")
+                continue
+            if text and is_barge_in(text):
+                log.info("interrupted while speaking: %s", text)
+                kill.trigger("voice-interrupt")
 
     def _check_stop(self, utterance) -> None:
         try:

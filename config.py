@@ -63,13 +63,15 @@ QUICK_INTENTS = _env("QUICK_INTENTS", True)
 # --- Speech to text (faster-whisper) -----------------------------------------
 # tiny/base are fast but weak at Hindi/Marathi; small is a good CPU default;
 # medium/large-v3 are much better at Hindi/Marathi if you have a GPU.
-WHISPER_MODEL = _env("WHISPER_MODEL", "small")
+WHISPER_MODEL = _env("WHISPER_MODEL", "auto")  # auto = large-v3-turbo on a GPU, small on CPU
 WHISPER_DEVICE = _env("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
 WHISPER_COMPUTE = _env("WHISPER_COMPUTE", "auto")  # auto | int8 | float16 | ...
 WHISPER_BEAM = 1  # 1 = greedy (fastest). 5 is slightly more accurate.
 LANGUAGES = ("en", "hi", "mr")  # anything else is re-transcribed as the closest of these
 # Names Whisper should expect; improves spelling of the wake word and apps.
 WHISPER_HINT = "Onyx, ओनिक्स. Notepad, Chrome, Calculator, नोटपैड, नोटपॅड."
+WHISPER_EXTRA_WORDS: list[str] = []  # names Whisper should spell right: people, places, your apps
+WHISPER_RECHECK_MARATHI = True  # re-transcribe as Marathi when "Hindi" text is really Marathi
 
 # --- Wake word ---------------------------------------------------------------
 # "auto": use openWakeWord if OWW_MODEL exists, otherwise Whisper text match.
@@ -100,6 +102,10 @@ MIN_SPEECH_SECONDS = 0.25
 MAX_UTTERANCE_SECONDS = 12.0
 PRE_ROLL_SECONDS = 0.3  # audio kept from before speech started
 ECHO_TAIL_SECONDS = 0.35  # mic stays deaf this long after Onyx stops talking
+# Interrupting Onyx while it speaks: say "Onyx stop" ("ओनिक्स रुको", "ओनिक्स थांब").
+BARGE_IN = _env("BARGE_IN", True)
+BARGE_IN_NEED_WAKE = True  # the wake word must come first, so Onyx's own voice can't stop it
+BARGE_IN_LOUDER = 2.0  # while it speaks, you must be this many times louder than the room noise
 
 # --- Text to speech ----------------------------------------------------------
 VOICES = {
@@ -110,6 +116,12 @@ VOICES = {
 DEFAULT_LANG = "en"
 TTS_RATE = "+5%"
 TTS_TIMEOUT = 15.0
+# Offline voices (no internet): Piper voices in models/piper (see README), then Windows' own.
+PIPER_DIR = MODELS_DIR / "piper"
+PIPER_VOICES = {"en": "en_US-lessac-medium", "hi": "hi_IN-rohan-medium",
+                "mr": "hi_IN-rohan-medium"}  # a Marathi Piper voice can be set here; Hindi reads Devanagari well
+OFFLINE_RETRY_SECONDS = 60.0  # how often to try the online voice again
+SPEAK_MAX_CHARS = 400  # longer replies are cut short aloud ("the rest is on screen")
 
 # --- Apps Onyx may open (allowlist) ------------------------------------------
 # target is passed to the Windows shell (os.startfile): an exe on PATH /

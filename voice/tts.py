@@ -26,11 +26,48 @@ class TTSError(RuntimeError):
     pass
 
 
-def clean_for_speech(text: str) -> str:
-    """Never read out URLs or markdown symbols."""
-    text = re.sub(r"https?://\S+|www\.\S+", "", text)
-    text = re.sub(r"[*_#`>|~]+", "", text)
-    return " ".join(text.split())
+def clean_for_speech(text: str, lang: str = "en") -> str:
+    """Never read out URLs, code, markdown or long lists (see voice/speakable.py)."""
+    from voice.speakable import make_speakable
+    return make_speakable(text, lang)
+
+
+class ChainSynth:
+    """Online voices first; if they fail (no internet), offline ones for a while.
+
+    The online voice is retried every OFFLINE_RETRY_SECONDS so it comes back by itself.
+    """
+
+    def __init__(self, online=None, offline=None):
+        self.online = online if online is not None else EdgeSynth()
+        if offline is None:
+            from voice.offline_tts import PiperSynth, SapiSynth
+            offline = [PiperSynth(), SapiSynth()]
+        self.offline = offline
+        self._offline_until = 0.0
+        self.last_used = ""
+
+    def synthesize(self, text: str, lang: str):
+        errors = []
+        if time.monotonic() >= self._offline_until:
+            try:
+                out = self.online.synthesize(text, lang)
+                if self.last_used and self.last_used != "online":
+                    log.warning("online voice is back")
+                self.last_used = "online"
+                return out
+            except Exception as e:
+                errors.append(str(e))
+                self._offline_until = time.monotonic() + config.OFFLINE_RETRY_SECONDS
+                log.warning("online voice unavailable (%s); using the offline voice", e)
+        for synth in self.offline:
+            try:
+                out = synth.synthesize(text, lang)
+                self.last_used = type(synth).__name__
+                return out
+            except Exception as e:
+                errors.append(str(e))
+        raise TTSError("no voice available: " + "; ".join(errors))
 
 
 class EdgeSynth:
@@ -83,7 +120,7 @@ class SoundOut:
 class Speaker:
     def __init__(self, state: State, synth=None, out=None, printer: Callable[[str], None] = print):
         self.state = state
-        self.synth = synth or EdgeSynth()
+        self.synth = synth or ChainSynth()
         self.out = out or SoundOut()
         self.printer = printer
         self._synth_q: "queue.Queue[Optional[tuple[str, str]]]" = queue.Queue()
@@ -98,14 +135,21 @@ class Speaker:
 
     # --- public -----------------------------------------------------------
     def say(self, text: str, lang: str) -> None:
-        text = clean_for_speech(text)
-        if not text:
+        spoken = clean_for_speech(text, lang)
+        if not spoken:
             return
-        self.printer(f"Onyx: {text}")
-        with self._cv:
-            self._pending += 1
-            self.state.speaking = True
-        self._synth_q.put((text, lang))
+        self.printer(f"Onyx: {spoken if spoken == text.strip() else text.strip()}")
+        # Each sentence in the voice of its own language ("Pune is in Maharashtra." in a
+        # Hindi reply gets the English voice); one piece if the whole reply is one language.
+        from voice.language import script_lang, sentences
+        parts = [(s, script_lang(s, lang)) for s in sentences(spoken)] or [(spoken, lang)]
+        if len({l for _, l in parts}) == 1:
+            parts = [(spoken, parts[0][1])]
+        for piece, plang in parts:
+            with self._cv:
+                self._pending += 1
+                self.state.speaking = True
+            self._synth_q.put((piece, plang))
 
     def chime(self) -> None:
         """A short two-note tone (before reminders and alarms)."""

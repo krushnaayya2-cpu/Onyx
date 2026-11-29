@@ -165,3 +165,10 @@ def test_hotkey_already_taken_is_reported():
         assert not b.start() and "already used" in b.failed
     finally:
         a.stop()
+
+
+def test_windows_builtin_voice_works_offline():
+    """The last-resort offline voice: SAPI, built into every Windows."""
+    from voice.offline_tts import SapiSynth
+    pcm, sr = SapiSynth().synthesize("Hello, this is Onyx speaking offline.", "en")
+    assert sr == 22050 and len(pcm) / sr > 0.5 and abs(pcm).max() > 100

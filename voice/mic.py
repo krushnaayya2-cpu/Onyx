@@ -27,6 +27,8 @@ class Microphone:
         self.state = state
         self.frame_len = int(config.SAMPLE_RATE * config.FRAME_MS / 1000)
         self.q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=1000)
+        # While Onyx speaks, audio goes here instead, only to listen for "Onyx stop".
+        self.barge_q: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=300)
         self._stream = None
         self.errors = 0
 
@@ -53,7 +55,14 @@ class Microphone:
         if status:
             self.errors += 1
         if not self.state.mic_open():
-            return  # Onyx is talking: drop the audio (echo protection)
+            # Onyx is talking: keep the audio away from normal listening (no echo loops);
+            # it's only checked for an interruption ("Onyx stop").
+            if config.BARGE_IN:
+                try:
+                    self.barge_q.put_nowait(indata[:, 0].copy())
+                except queue.Full:
+                    pass
+            return
         try:
             self.q.put_nowait(indata[:, 0].copy())
         except queue.Full:

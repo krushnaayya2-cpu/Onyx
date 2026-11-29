@@ -45,8 +45,11 @@ class Segmenter:
     the room, so the threshold adapts if a fan turns on.
     """
 
-    def __init__(self, noise_floor: float, frame_ms: int = config.FRAME_MS):
+    def __init__(self, noise_floor: float, frame_ms: int = config.FRAME_MS,
+                 silence_s: float | None = None, max_s: float | None = None):
         self.frame_s = frame_ms / 1000.0
+        self.silence_s = config.SILENCE_SECONDS if silence_s is None else silence_s
+        self.max_s = config.MAX_UTTERANCE_SECONDS if max_s is None else max_s
         self.noise_floor = noise_floor
         self.threshold = _clamp(noise_floor * config.NOISE_MULTIPLIER)
         self._pre = deque(maxlen=max(1, int(config.PRE_ROLL_SECONDS / self.frame_s)))
@@ -89,8 +92,8 @@ class Segmenter:
             self._silent_frames += 1
 
         duration = len(self._buf) * self.frame_s
-        ended = self._silent_frames * self.frame_s >= config.SILENCE_SECONDS
-        if ended or duration >= config.MAX_UTTERANCE_SECONDS:
+        ended = self._silent_frames * self.frame_s >= self.silence_s
+        if ended or duration >= self.max_s:
             speech_s = self._speech_frames * self.frame_s
             audio = np.concatenate(self._buf)
             self.reset()
