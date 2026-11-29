@@ -17,7 +17,7 @@ from typing import Optional
 IS_WINDOWS = sys.platform == "win32"
 
 
-class NotOnWindows(RuntimeError):
+class NotOnWindows(OSError):
     def __init__(self):
         super().__init__("this only works on Windows")
 
