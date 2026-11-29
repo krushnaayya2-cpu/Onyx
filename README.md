@@ -388,7 +388,7 @@ Phase 5 adds `tests/test_browser.py`, which drives a real headless browser again
 - **Hand-offs:** a password typed by the user, payment stopped (in Hindi), the exam refused with a study offer.
 - **Also:** field matching, the screenshot fallback, logging, recovering after you close the browser, and click classification.
 
-GitHub Actions (`.github/workflows/onyx.yml`) runs everything on Windows with Python 3.10 and on Linux with every push that touches `onyx/`.
+GitHub Actions (`.github/workflows/tests.yml`) runs everything on Windows with Python 3.10 and on Linux on every push.
 
 Some commands go to the model rather than the fast path. For those, the tests check what happens after the model picks a tool. Whether your local model picks the right tool is what the hands-on test below checks.
 
