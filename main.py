@@ -93,7 +93,9 @@ def check() -> int:
     except MicError as e:
         ok = False
         print(f"[fail] {e}")
-    print("[info] whisper %s on %s/%s" % ((config.WHISPER_MODEL,) + pick_device()))
+    from voice.stt import model_name
+    device, compute = pick_device()
+    print(f"[info] speech model: whisper {model_name(device)} on {device}/{compute}")
     try:
         from voice.tts import EdgeSynth
         pcm, sr = EdgeSynth().synthesize("Onyx check.", "en")
