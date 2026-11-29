@@ -1,0 +1,10 @@
+# Onyx core (Python 3.10+, Windows 10/11, CPU is fine; a CUDA GPU is used automatically)
+faster-whisper>=1.0.3   # speech to text (bundles Silero VAD); pulls in ctranslate2 + numpy
+numpy>=1.24
+sounddevice>=0.4.6      # microphone + speaker (PortAudio is bundled in the Windows wheel)
+edge-tts>=6.1.10        # neural voices for en-IN / hi-IN / mr-IN (needs internet)
+miniaudio>=1.59         # decodes edge-tts MP3 without ffmpeg
+requests>=2.31          # talks to Ollama
+# Optional extras live in their own files:
+#   requirements-wakeword.txt  openWakeWord (only useful with a trained models/onyx.onnx)
+#   requirements-dev.txt       pytest

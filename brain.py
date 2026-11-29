@@ -1,0 +1,245 @@
+"""The local model (Ollama). Replies are JSON:
+
+    {"lang": "en|hi|mr", "say": "...", "tool": "name" | null, "args": {}}
+
+Replies are streamed: StreamParser pulls the "say" text out of the partial
+JSON as it arrives, so the first sentence can be spoken before the model
+has finished writing the rest.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Iterator, Optional
+
+import requests
+
+import config
+import tools
+
+log = logging.getLogger("onyx.brain")
+
+
+class BrainError(RuntimeError):
+    """Something the user should hear about (e.g. Ollama not running)."""
+
+    def __init__(self, message: str, code: str = "error"):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class Reply:
+    say: str = ""
+    tool: Optional[str] = None
+    args: dict = field(default_factory=dict)
+    lang: Optional[str] = None
+
+
+SYSTEM_PROMPT = """You are Onyx, a voice assistant running on the user's Windows PC.
+The user speaks English, Hindi, Marathi or a mix (Hinglish). Reply in the SAME language
+the user used: English in Latin script, Hindi and Marathi in Devanagari.
+
+Answer with ONLY a JSON object, keys in this order:
+{{"lang": "en" or "hi" or "mr", "say": "what you will say aloud", "tool": tool name or null, "args": {{...}}}}
+
+Rules for "say": one or two short spoken sentences. No lists, no URLs, no code, no emoji.
+Use a tool only when the user asks for an action. Never invent tools.
+
+Tools:
+{tools}
+
+Apps you can open: {apps}
+
+Examples:
+User: open notepad
+{{"lang": "en", "say": "Opening Notepad.", "tool": "open_app", "args": {{"name": "notepad"}}}}
+User: नोटपैड खोलो
+{{"lang": "hi", "say": "नोटपैड खोल रही हूँ।", "tool": "open_app", "args": {{"name": "notepad"}}}}
+User: नोटपॅड उघड
+{{"lang": "mr", "say": "नोटपॅड उघडते.", "tool": "open_app", "args": {{"name": "notepad"}}}}
+User: yaad rakhna ki meeting kal 10 baje hai
+{{"lang": "hi", "say": "ठीक है, याद रखूँगी कि मीटिंग कल दस बजे है।", "tool": "remember", "args": {{"text": "Meeting tomorrow at 10"}}}}
+User: how are you?
+{{"lang": "en", "say": "I'm doing well, thanks. What can I do for you?", "tool": null, "args": {{}}}}
+"""
+
+
+def system_prompt() -> str:
+    return SYSTEM_PROMPT.format(tools=tools.describe_tools(), apps=", ".join(config.APPS))
+
+
+# --- streaming JSON helpers ------------------------------------------------------
+
+_ESC = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": " ", "r": " ", "t": " "}
+
+
+def partial_string(buf: str, key: str) -> tuple[Optional[str], bool]:
+    """Decode the (possibly unfinished) string value of `key` in partial JSON.
+
+    Returns (text so far, finished). (None, False) if the key hasn't appeared.
+    """
+    m = re.search(r'"%s"\s*:\s*"' % re.escape(key), buf)
+    if not m:
+        return None, False
+    out, i = [], m.end()
+    while i < len(buf):
+        c = buf[i]
+        if c == '"':
+            return "".join(out), True
+        if c == "\\":
+            if i + 1 >= len(buf):
+                break  # escape split across chunks: wait for more
+            e = buf[i + 1]
+            if e == "u":
+                if i + 6 > len(buf):
+                    break
+                try:
+                    out.append(chr(int(buf[i + 2:i + 6], 16)))
+                except ValueError:
+                    pass
+                i += 6
+                continue
+            out.append(_ESC.get(e, e))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), False
+
+
+# Sentence ends: . ! ? and the Devanagari danda, followed by space or end.
+_SENT_END = re.compile(r"(?<=[.!?।॥])\s+")
+
+
+class StreamParser:
+    """Feed raw model text; get finished sentences of "say" as soon as they exist."""
+
+    def __init__(self):
+        self.buf = ""
+        self.emitted = 0  # characters of "say" already handed out
+        self.lang: Optional[str] = None
+
+    def feed(self, chunk: str) -> list[str]:
+        self.buf += chunk
+        if self.lang is None:
+            lang, done = partial_string(self.buf, "lang")
+            if done:
+                self.lang = lang.strip().lower()[:2] or None
+        say, done = partial_string(self.buf, "say")
+        if say is None:
+            return []
+        pending = say[self.emitted:]
+        parts = _SENT_END.split(pending)
+        if done:
+            self.emitted = len(say)
+            return [p.strip() for p in parts if p.strip()]
+        if len(parts) < 2:
+            return []
+        self.emitted += len(pending) - len(parts[-1])
+        return [p.strip() for p in parts[:-1] if p.strip()]
+
+    def finish(self) -> Reply:
+        return parse_reply(self.buf)
+
+
+def parse_reply(text: str) -> Reply:
+    """Best-effort parse: valid JSON, JSON embedded in text, or plain text."""
+    data = None
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        m = re.search(r"\{.*\}", text or "", re.S)
+        if m:
+            try:
+                data = json.loads(m.group(0))
+            except json.JSONDecodeError:
+                data = None
+    if not isinstance(data, dict):
+        return Reply(say=(text or "").strip())
+    tool = data.get("tool")
+    if not isinstance(tool, str) or tool.lower() in ("", "null", "none"):
+        tool = None
+    args = data.get("args") if isinstance(data.get("args"), dict) else {}
+    lang = data.get("lang") if isinstance(data.get("lang"), str) else None
+    return Reply(str(data.get("say") or "").strip(), tool, args, (lang or "").lower()[:2] or None)
+
+
+# --- the brain ---------------------------------------------------------------
+
+class Brain:
+    def __init__(self, url: str = config.OLLAMA_URL, model: str = config.OLLAMA_MODEL):
+        self.url = url.rstrip("/")
+        self.model = model
+        self.history: list[dict] = []
+
+    def check(self) -> None:
+        """Raise BrainError if Ollama is down or the model isn't pulled."""
+        try:
+            r = requests.get(f"{self.url}/api/tags", timeout=3)
+            r.raise_for_status()
+        except requests.RequestException as e:
+            raise BrainError(f"Ollama is not running at {self.url}", "ollama_down") from e
+        names = {m.get("name", "") for m in r.json().get("models", [])}
+        if self.model not in names and f"{self.model}:latest" not in names:
+            raise BrainError(f"model {self.model} is not installed; run: ollama pull {self.model}", "no_model")
+
+    def warm_up(self) -> None:
+        """Load the model into RAM now so the first command is fast."""
+        try:
+            requests.post(f"{self.url}/api/generate",
+                          json={"model": self.model, "prompt": "", "keep_alive": config.OLLAMA_KEEP_ALIVE},
+                          timeout=config.OLLAMA_TIMEOUT)
+        except requests.RequestException as e:
+            log.warning("warm-up failed: %s", e)
+
+    def think(self, user_text: str, lang_hint: str = "en") -> Iterator[tuple[str, object]]:
+        """Yield ("sentence", (text, lang or None)) as they stream, then ("reply", Reply)."""
+        messages = [{"role": "system", "content": system_prompt()}]
+        messages += self.history[-2 * config.HISTORY_TURNS:]
+        messages.append({"role": "user", "content": f"{user_text}\n(detected language: {lang_hint})"})
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+            "format": "json",
+            "keep_alive": config.OLLAMA_KEEP_ALIVE,
+            "options": {"temperature": config.OLLAMA_TEMPERATURE},
+        }
+        parser = StreamParser()
+        try:
+            with requests.post(f"{self.url}/api/chat", json=body, stream=True,
+                               timeout=(3, config.OLLAMA_TIMEOUT)) as r:
+                if r.status_code == 404:
+                    raise BrainError(f"model {self.model} is not installed; run: ollama pull {self.model}", "no_model")
+                r.raise_for_status()
+                for line in r.iter_lines(decode_unicode=False):
+                    if not line:
+                        continue
+                    msg = json.loads(line.decode("utf-8"))
+                    if msg.get("error"):
+                        raise BrainError(str(msg["error"]))
+                    for sentence in parser.feed(msg.get("message", {}).get("content", "")):
+                        yield "sentence", (sentence, parser.lang)
+                    if msg.get("done"):
+                        break
+        except requests.ConnectionError as e:
+            raise BrainError(f"Ollama is not running at {self.url}", "ollama_down") from e
+        except requests.Timeout as e:
+            raise BrainError("the model took too long to answer", "timeout") from e
+        except requests.RequestException as e:
+            raise BrainError(f"Ollama error: {e}") from e
+
+        reply = parser.finish()
+        if reply.say and parser.emitted < len(reply.say):
+            # Model wrote something StreamParser couldn't read incrementally.
+            rest = reply.say[parser.emitted:].strip() if parser.emitted else reply.say
+            if rest:
+                yield "sentence", (rest, reply.lang or parser.lang)
+        reply.lang = reply.lang if reply.lang in config.LANGUAGES else (parser.lang if parser.lang in config.LANGUAGES else None)
+        self.history.append({"role": "user", "content": user_text})
+        self.history.append({"role": "assistant", "content": parser.buf})
+        self.history = self.history[-2 * config.HISTORY_TURNS:]
+        yield "reply", reply

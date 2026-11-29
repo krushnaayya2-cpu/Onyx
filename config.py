@@ -1,0 +1,135 @@
+"""All Onyx settings live here. Secrets go in .env, never in this file.
+
+Paths are relative to this folder, so nothing is tied to one machine.
+Any value can be overridden with an environment variable of the same name
+prefixed with ONYX_ (e.g. ONYX_WHISPER_MODEL=medium).
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def _load_dotenv(path: Path) -> None:
+    """Tiny .env reader (KEY=VALUE lines) so we don't need python-dotenv."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(BASE_DIR / ".env")
+
+
+def _env(name: str, default):
+    """Read ONYX_<name> from the environment, cast to the default's type."""
+    raw = os.environ.get("ONYX_" + name)
+    if raw is None:
+        return default
+    if isinstance(default, bool):
+        return raw.strip().lower() in ("1", "true", "yes", "on")
+    if isinstance(default, int):
+        return int(raw)
+    if isinstance(default, float):
+        return float(raw)
+    return raw
+
+
+# --- Paths -----------------------------------------------------------------
+DATA_DIR = Path(_env("DATA_DIR", str(BASE_DIR / "data")))
+DB_PATH = DATA_DIR / "onyx.db"
+LOG_DIR = DATA_DIR / "logs"
+MODELS_DIR = BASE_DIR / "models"
+
+# --- Brain (local model through Ollama) -------------------------------------
+OLLAMA_URL = _env("OLLAMA_URL", "http://localhost:11434")
+# qwen2.5 handles Hindi/Marathi and strict JSON well for its size.
+# Bigger and better if your PC can take it: "qwen2.5:7b".
+OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen2.5:3b")
+OLLAMA_KEEP_ALIVE = _env("OLLAMA_KEEP_ALIVE", "30m")  # keep the model in RAM between commands
+OLLAMA_TIMEOUT = _env("OLLAMA_TIMEOUT", 60.0)
+OLLAMA_TEMPERATURE = 0.3
+HISTORY_TURNS = 6  # past user/assistant pairs sent with each request
+
+# Answer "open notepad" style commands instantly without calling the model.
+QUICK_INTENTS = _env("QUICK_INTENTS", True)
+
+# --- Speech to text (faster-whisper) -----------------------------------------
+# tiny/base are fast but weak at Hindi/Marathi; small is a good CPU default;
+# medium/large-v3 are much better at Hindi/Marathi if you have a GPU.
+WHISPER_MODEL = _env("WHISPER_MODEL", "small")
+WHISPER_DEVICE = _env("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
+WHISPER_COMPUTE = _env("WHISPER_COMPUTE", "auto")  # auto | int8 | float16 | ...
+WHISPER_BEAM = 1  # 1 = greedy (fastest). 5 is slightly more accurate.
+LANGUAGES = ("en", "hi", "mr")  # anything else is re-transcribed as the closest of these
+# Names Whisper should expect; improves spelling of the wake word and apps.
+WHISPER_HINT = "Onyx, ओनिक्स. Notepad, Chrome, Calculator, नोटपैड, नोटपॅड."
+
+# --- Wake word ---------------------------------------------------------------
+# "auto": use openWakeWord if OWW_MODEL exists, otherwise Whisper text match.
+# "openwakeword" or "text" to force one.
+WAKE_ENGINE = _env("WAKE_ENGINE", "auto")
+OWW_MODEL = MODELS_DIR / _env("OWW_MODEL", "onyx.onnx")
+OWW_THRESHOLD = _env("OWW_THRESHOLD", 0.5)
+# Spellings Whisper produces for "Onyx" (Latin and Devanagari are both fine).
+WAKE_WORDS = [
+    "onyx", "onix", "oniks", "onyks", "onex", "oneks", "onics", "onnix", "onx",
+    "ओनिक्स", "ओनिक्‍स", "ऑनिक्स", "ओनेक्स", "ओनिकस", "ओनिक्श",
+]
+WAKE_PREFIXES = ["hey", "hi", "ok", "okay", "o", "arre", "are", "ae", "ए", "अरे", "ओ", "हे"]
+WAKE_FUZZY = 0.8  # 0..1 similarity needed after normalising; higher = stricter
+COMMAND_TIMEOUT = 6.0  # seconds to wait for a command after a bare "Onyx"
+
+# --- Microphone --------------------------------------------------------------
+MIC_DEVICE = None  # None = Windows default input, or a device index / name
+SAMPLE_RATE = 16000
+FRAME_MS = 30
+CALIBRATE_SECONDS = 1.5  # measured at startup to set the noise threshold
+NOISE_MULTIPLIER = 3.0  # speech must be this many times louder than the room
+MIN_THRESHOLD = 0.004  # RMS clamps for the auto threshold
+MAX_THRESHOLD = 0.08
+NOISE_ADAPT = 0.01  # how fast the noise floor follows the room while idle
+SILENCE_SECONDS = 0.7  # this much quiet ends an utterance
+MIN_SPEECH_SECONDS = 0.25
+MAX_UTTERANCE_SECONDS = 12.0
+PRE_ROLL_SECONDS = 0.3  # audio kept from before speech started
+ECHO_TAIL_SECONDS = 0.35  # mic stays deaf this long after Onyx stops talking
+
+# --- Text to speech ----------------------------------------------------------
+VOICES = {
+    "en": "en-IN-NeerjaNeural",
+    "hi": "hi-IN-SwaraNeural",
+    "mr": "mr-IN-AarohiNeural",
+}
+DEFAULT_LANG = "en"
+TTS_RATE = "+5%"
+TTS_TIMEOUT = 15.0
+
+# --- Apps Onyx may open (allowlist) ------------------------------------------
+# target is passed to the Windows shell (os.startfile): an exe on PATH /
+# App Paths, or a URI such as ms-settings:. Add your own here.
+APPS = {
+    "notepad": {"target": "notepad.exe", "aliases": ["notepad", "note pad", "नोटपैड", "नोटपॅड", "नोटपेड", "नोट पैड"]},
+    "calculator": {"target": "calc.exe", "aliases": ["calculator", "calc", "कैलकुलेटर", "कॅल्क्युलेटर", "कॅलक्युलेटर"]},
+    "paint": {"target": "mspaint.exe", "aliases": ["paint", "ms paint", "पेंट"]},
+    "chrome": {"target": "chrome.exe", "aliases": ["chrome", "google chrome", "क्रोम", "गूगल क्रोम"]},
+    "edge": {"target": "msedge.exe", "aliases": ["edge", "microsoft edge", "एज"]},
+    "explorer": {"target": "explorer.exe", "aliases": ["file explorer", "explorer", "files", "फाइल", "फाइल्स"]},
+    "settings": {"target": "ms-settings:", "aliases": ["settings", "सेटिंग", "सेटिंग्स", "सेटिंग्ज"]},
+    "terminal": {"target": "wt.exe", "aliases": ["terminal", "windows terminal", "टर्मिनल"]},
+}
+
+# --- Orb ---------------------------------------------------------------------
+ORB_SIZE = 140  # window size in px (the circle itself is smaller)
+ORB_COLOR = (0, 229, 255)  # cyan
+ORB_MARGIN = (40, 80)  # px from the right / bottom edge of the screen
+ORB_FPS = 30
+
+# --- Input -------------------------------------------------------------------
+TEXT_INPUT = _env("TEXT_INPUT", True)  # also accept typed commands in the terminal

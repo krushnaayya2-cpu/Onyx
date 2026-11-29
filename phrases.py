@@ -1,0 +1,44 @@
+"""Short spoken messages in each language."""
+from __future__ import annotations
+
+import config
+
+_P = {
+    "ollama_down": {
+        "en": "I can't reach Ollama. Please start it and try again.",
+        "hi": "Ollama चालू नहीं है। कृपया उसे शुरू करके फिर से कहिए।",
+        "mr": "Ollama चालू नाही. कृपया ते सुरू करून पुन्हा सांगा.",
+    },
+    "no_model": {
+        "en": "My language model isn't installed yet. Please run ollama pull.",
+        "hi": "मेरा मॉडल अभी इंस्टॉल नहीं है। कृपया ollama pull चलाइए।",
+        "mr": "माझं मॉडेल अजून इंस्टॉल नाही. कृपया ollama pull चालवा.",
+    },
+    "timeout": {
+        "en": "That took too long. Please try again.",
+        "hi": "बहुत देर लग गई। कृपया फिर से कोशिश कीजिए।",
+        "mr": "खूप वेळ लागला. कृपया पुन्हा प्रयत्न करा.",
+    },
+    "error": {
+        "en": "Sorry, something went wrong.",
+        "hi": "माफ़ कीजिए, कुछ गड़बड़ हो गई।",
+        "mr": "माफ करा, काहीतरी चुकलं.",
+    },
+    "tool_failed": {
+        "en": "Sorry, that didn't work.",
+        "hi": "माफ़ कीजिए, वह नहीं हो पाया।",
+        "mr": "माफ करा, ते जमलं नाही.",
+    },
+    "yes": {"en": "Yes?", "hi": "जी?", "mr": "हो?"},
+    "no_mic": {
+        "en": "I can't find a microphone, so type your commands in the terminal.",
+        "hi": "माइक्रोफ़ोन नहीं मिला, कृपया टर्मिनल में लिखिए।",
+        "mr": "मायक्रोफोन सापडला नाही, कृपया टर्मिनलमध्ये लिहा.",
+    },
+    "ready": {"en": "Onyx is ready.", "hi": "ओनिक्स तैयार है।", "mr": "ओनिक्स तयार आहे."},
+}
+
+
+def say(key: str, lang: str) -> str:
+    texts = _P.get(key, _P["error"])
+    return texts.get(lang) or texts[config.DEFAULT_LANG]

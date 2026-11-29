@@ -1,0 +1,186 @@
+"""Start Onyx.
+
+    python main.py            voice + orb + typed commands
+    python main.py --text     typed commands only (no microphone)
+    python main.py --no-orb   no circle window
+    python main.py --check    check Ollama, mic, speech, then exit
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import logging.handlers
+import signal
+import sys
+import threading
+
+import config
+import phrases
+import textinput
+from state import state
+
+log = logging.getLogger("onyx")
+
+
+def setup_logging(verbose: bool) -> None:
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fileh = logging.handlers.RotatingFileHandler(config.LOG_DIR / "onyx.log", maxBytes=2_000_000,
+                                                 backupCount=3, encoding="utf-8")
+    fileh.setFormatter(fmt)
+    console = logging.StreamHandler()
+    console.setFormatter(logging.Formatter("  [%(name)s] %(message)s"))
+    console.setLevel(logging.INFO if verbose else logging.WARNING)
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(fileh)
+    root.addHandler(console)
+    for noisy in ("faster_whisper", "httpx", "urllib3", "asyncio"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
+def utf8_console() -> None:
+    """Windows consoles default to a code page that can't print Devanagari."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+        except Exception:
+            pass
+
+
+def check() -> int:
+    """Report what works and what doesn't."""
+    from brain import Brain, BrainError
+    from voice.mic import MicError, Microphone
+    from voice.stt import pick_device
+    ok = True
+    try:
+        Brain().check()
+        print(f"[ok]   Ollama running, model {config.OLLAMA_MODEL} installed")
+    except BrainError as e:
+        ok = False
+        print(f"[fail] {e}")
+    mic = Microphone(state)
+    try:
+        mic.start()
+        frames = mic.record(1.0)
+        mic.stop()
+        print(f"[ok]   microphone ({len(frames)} frames in 1 s)")
+    except MicError as e:
+        ok = False
+        print(f"[fail] {e}")
+    print("[info] whisper %s on %s/%s" % ((config.WHISPER_MODEL,) + pick_device()))
+    try:
+        from voice.tts import EdgeSynth
+        pcm, sr = EdgeSynth().synthesize("Onyx check.", "en")
+        print(f"[ok]   online voice ({len(pcm) / sr:.1f} s of audio)")
+    except Exception as e:
+        ok = False
+        print(f"[fail] voice: {e}")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Onyx personal assistant")
+    ap.add_argument("--text", action="store_true", help="typed commands only, no microphone")
+    ap.add_argument("--no-orb", action="store_true", help="don't show the circle")
+    ap.add_argument("--check", action="store_true", help="check dependencies and exit")
+    ap.add_argument("-v", "--verbose", action="store_true", help="show log messages in the console")
+    args = ap.parse_args()
+
+    utf8_console()
+    setup_logging(args.verbose)
+    if args.check:
+        return check()
+
+    from assistant import Assistant
+    from brain import Brain, BrainError
+    from voice.mic import Microphone
+    from voice.tts import Speaker
+
+    speaker = Speaker(state)
+    brain = Brain()
+    mic = None if args.text else Microphone(state)
+    assistant = Assistant(state, speaker, brain, mic=mic)
+
+    def startup() -> None:
+        """Slow start-up work, off the main thread so the orb animates meanwhile."""
+        state.set_mode("thinking")
+        try:
+            brain.check()
+            threading.Thread(target=brain.warm_up, daemon=True).start()
+        except BrainError as e:
+            print(f"  ! {e}")
+            speaker.say(phrases.say(e.code, config.DEFAULT_LANG), config.DEFAULT_LANG)
+
+        voice = False
+        if mic is not None and assistant.start_mic():
+            try:
+                from voice.stt import Transcriber
+                from voice.wake import make_detector
+                print("  Loading speech model (first run downloads it)...")
+                stt = Transcriber()
+                stt.load()
+                assistant.stt = stt
+                assistant.detector = make_detector()
+                voice = True
+            except Exception as e:
+                log.exception("speech model failed to load")
+                print(f"  ! speech recognition unavailable: {e}")
+                mic.stop()
+        elif mic is not None:
+            speaker.say(phrases.say("no_mic", config.DEFAULT_LANG), config.DEFAULT_LANG)
+
+        threading.Thread(target=assistant.worker_loop, name="worker", daemon=True).start()
+        typed = config.TEXT_INPUT and textinput.start(assistant, state)
+        state.set_mode("idle")
+        if voice:
+            engine = "openWakeWord" if assistant.detector else "text match"
+            print(f"  Onyx is listening. Say \"Onyx, open Notepad\". (wake word: {engine})")
+            threading.Thread(target=_guard(assistant.voice_loop), name="voice", daemon=True).start()
+        if typed:
+            print("  " + textinput.HELP)
+        if not voice and not typed:
+            log.error("no microphone and no terminal: nothing to listen to")
+            print("  ! no microphone and no terminal; exiting")
+            state.quit()
+
+    def _guard(fn):
+        def run():
+            try:
+                fn()
+            except Exception:
+                log.exception("voice loop crashed; typed commands still work")
+        return run
+
+    signal.signal(signal.SIGINT, lambda *_: state.quit())
+    threading.Thread(target=startup, name="startup", daemon=True).start()
+
+    orb = None
+    if not args.no_orb:
+        try:
+            from orb import Orb, enable_dpi_awareness
+            enable_dpi_awareness()
+            orb = Orb(state)
+        except Exception as e:  # no display / tkinter missing
+            log.warning("orb unavailable: %s", e)
+            print(f"  (orb unavailable: {e})")
+    if orb:
+        orb.run()
+    else:
+        state.stop_event.wait()
+    if mic:
+        mic.stop()
+    print("  Bye.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

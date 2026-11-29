@@ -1,0 +1,2 @@
+# Optional: audio wake-word engine. Only used if models/onyx.onnx exists (see README).
+openwakeword>=0.6.0
