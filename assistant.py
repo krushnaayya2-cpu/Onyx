@@ -22,6 +22,11 @@ from brain import Brain, BrainError
 from memory import context as memory_context
 from memory import conversation, notes, reminders, speech
 from safety import audit_log, context, rules
+from skills import learn as skill_learn
+from skills import match as skill_match
+from skills import runner as skill_runner
+from skills import store as skill_store
+from skills.learn import Run, Step
 from safety import confirm as safe_confirm
 from safety import requests as guard
 from safety.killswitch import is_stop, kill
@@ -78,6 +83,7 @@ class Assistant:
         self.expecting_answer = threading.Event()  # a yes/no question is waiting
         self.answers: "queue.Queue[str]" = queue.Queue()
         self._said: list[str] = []  # what Onyx said for the current command (conversation log)
+        self._run = Run("", config.DEFAULT_LANG)  # steps of the current command (skills learn from it)
         kill.on_trigger(self._on_kill)
         # Browser: the orb shows "working" while a page action runs; tools can ask the user
         # to do something themselves (password, CAPTCHA) and wait for "done".
@@ -169,7 +175,15 @@ class Assistant:
             if intent:
                 self._quick(intent)
                 return
-        self._agent(text, lang)
+        if config.SKILLS and self._try_skill(text, lang):
+            return  # done the way it was learned last time, without asking the model to plan
+        retired = skill_match.find(text, include_retired=True) if config.SKILLS else None
+        replacing = retired[0] if retired and retired[0].retired else None
+        self._run = Run(text, lang)
+        t0 = time.monotonic()
+        self._agent(text, lang, avoid=replacing)
+        self._run.seconds = time.monotonic() - t0
+        self._learn(replacing)
 
     def _quick(self, intent: "intents.Intent") -> None:
         """Run a matched everyday command; most take milliseconds, so act first, then talk."""
@@ -187,13 +201,18 @@ class Assistant:
         if reply:
             self._speak(reply, intent.lang)
 
-    def _agent(self, text: str, lang: str) -> None:
+    def _agent(self, text: str, lang: str, avoid=None, note: str = "") -> None:
         """Ask the brain; run the tool it picks; show it info/failures so it can answer or continue."""
         try:
             ctx = memory_context.build(text)  # date/time + only the relevant memories
         except Exception:
             log.exception("memory context failed")
             ctx = ""
+        if avoid is not None:
+            ctx += ("\nLast time this was done with: " + " -> ".join(s["tool"] for s in avoid.steps)
+                    + ". The user asked for a different way this time.")
+        if note:
+            ctx += "\n" + note
         reply = self._think(text, lang, context=ctx)
         steps = 0
         limit = config.MAX_TOOL_STEPS
@@ -206,14 +225,18 @@ class Assistant:
                 self._narrate(reply, lang)
             if reply.tool == "ask_ai" and not reply.say:
                 self._ai_wait(reply.args or {}, lang)
+            element = self._element_name(reply.tool, reply.args or {})
             result = run_tool(reply.tool, reply.args, confirm=self.confirm)
             if result is None:
                 return
+            self._run.steps.append(Step(reply.tool, dict(reply.args or {}), result.ok, result.message,
+                                        result.data, reply.say, element))
             self._remember_task(reply.tool, reply.args, result)
             if reply.tool == "ask_ai" and result.ok and isinstance(result.data, dict):
                 # Say the model's own short summary (no second local-model pass that could garble it).
                 from tools.ai import spoken_reply
                 self._speak(spoken_reply(result.data, lang), lang)
+                self._run.succeeded = True
                 return
             if reply.tool.startswith("browser_") and result.message.startswith("blocked"):
                 result = self._browser_blocked(result, lang)
@@ -230,12 +253,16 @@ class Assistant:
             needs_followup = (not result.ok) or (tool is not None and tool.info) or reply.more
             steps += 1
             if not needs_followup:
+                self._run.succeeded, self._run.final_say = True, reply.say
                 return
             if steps >= limit:
                 if not result.ok:
                     self._speak(phrases.say("tool_failed", lang), lang)
                 return
             reply = self._think("", lang, (reply.tool, result.ok, result.message), context=ctx)
+        if (reply is not None and not reply.tool and not kill.halted and self._run.steps
+                and self._run.steps[-1].ok):
+            self._run.succeeded, self._run.final_say = True, reply.say
 
     def _think(self, text: str, lang: str, tool_result=None, context: str = ""):
         """Stream one brain reply, speaking sentences as they arrive. None on error."""
@@ -260,6 +287,82 @@ class Assistant:
         if reply is not None:
             reply.lang = reply.lang or reply_lang
         return reply
+
+    # --- skills -----------------------------------------------------------------------
+    @staticmethod
+    def _element_name(tool: str, args: dict) -> str:
+        """Browser steps are saved by the element's name; its [number] changes between pages."""
+        if tool not in skill_learn.BROWSER_REF_TOOLS or "ref" not in args:
+            return ""
+        from browser import classify
+        from browser.controller import controller
+        el = classify.element(controller.snapshot, args.get("ref"))
+        return (el or {}).get("name", "")
+
+    def _learn(self, replacing=None) -> None:
+        try:
+            skill = skill_learn.learn(self._run, replacing)
+            if skill:
+                log.info("skill saved: %s (%s)", skill.name, skill.file)
+        except Exception:
+            log.exception("could not save the skill")
+
+    def _try_skill(self, text: str, lang: str) -> bool:
+        """Do the task the way it worked last time. True if a skill handled it."""
+        found = skill_match.find(text)
+        if not found:
+            return False
+        skill, params = found
+        log.info("using skill '%s' with %s", skill.name, params)
+        audit_log.write("skill", name=skill.name, params=params)
+        t0 = time.monotonic()
+        self.state.set_mode("thinking")
+
+        def run_step(tool: str, args: dict):
+            result = run_tool(tool, args, confirm=self.confirm)
+            if result is not None:
+                self._remember_task(tool, args, result)
+            return result
+
+        rep = skill_runner.replay(skill, params, run_step)
+        seconds = time.monotonic() - t0
+        st = skill.stats
+        st["uses"] = st.get("uses", 0) + 1
+        skill.last_used = skill_store.now()
+        if rep.ok:
+            st["successes"] = st.get("successes", 0) + 1
+            n = st["successes"]
+            st["replay_seconds"] = round((st.get("replay_seconds", 0.0) * (n - 1) + seconds) / n, 3)
+            skill_store.save(skill)
+            last = rep.steps[-1]
+            tool = TOOLS.get(last.tool)
+            if tool is not None and tool.info:
+                # The result needs putting into words: one short model call, no planning.
+                self._think(f"{text}\n(Already done with a saved skill. Result: {last.message[:1500]}. "
+                            "Tell the user the answer briefly. Do not call a tool.)", lang)
+            elif skill.say and params == skill.say_params:
+                self._speak(skill.say, lang)
+            else:
+                self._speak(phrases.say("done", lang), lang)
+            return True
+        st["failures"] = st.get("failures", 0) + 1
+        skill_store.save(skill)
+        if rep.stopped:
+            if rep.error.startswith("cancelled"):
+                self._speak(phrases.say("cancelled", lang), lang)
+            return True
+        # A step failed: let the brain finish another way, then keep what worked.
+        log.info("skill '%s' failed at step %s: %s; recovering", skill.name, rep.failed_at, rep.error)
+        failed = skill.steps[rep.failed_at - 1]["tool"]
+        done = ", ".join(f"{s.tool} ({s.message[:80]})" for s in rep.steps) or "nothing yet"
+        self._run = Run(text, lang, steps=list(rep.steps))
+        self._agent(text, lang, note=(f"A saved way of doing this failed at step {rep.failed_at} ({failed}): "
+                                      f"{rep.error}. Already done: {done}. Finish the task a different way "
+                                      "(another tool, the browser, or describe_screen + click_on)."))
+        self._run.seconds = time.monotonic() - t0
+        if self._run.succeeded:
+            self._learn(replacing=skill)
+        return True
 
     # --- browser ----------------------------------------------------------------------
     def _narrate(self, reply, lang: str) -> None:

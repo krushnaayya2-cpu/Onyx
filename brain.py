@@ -55,7 +55,8 @@ Rules:
 - Set "more": true if you need to see this tool's result to take another step
   (e.g. find a file, then open it). Use exact paths from TOOL_RESULT.
 - After a TOOL_RESULT, use "tool": null unless another step is really needed.
-- If a tool failed, say simply what went wrong. Don't retry the same thing.
+- If a tool failed, try a different approach before giving up: another tool, the browser, or
+  describe_screen + click_on. Don't repeat exactly what failed. If nothing works, say simply why.
 - Prefer direct tools. Use describe_screen / click_on only when nothing else fits.
 - File names: "documents", "downloads", "desktop" etc. mean the user's folders.
 - Memory: when the user tells you a lasting fact about themselves (name, family, likes, plans), call

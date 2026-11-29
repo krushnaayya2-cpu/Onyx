@@ -14,8 +14,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 4 | Memory and reminders | ✅ Done |
 | 5 | Browser agent | ✅ Done |
 | 6 | AI manager (Claude / Gemini / ChatGPT) | ✅ Done |
-| 7 | Skills (self-improvement) | Next |
-| 8 | Language and voice quality | Planned |
+| 7 | Skills (self-improvement) | ✅ Done |
+| 8 | Language and voice quality | Next |
 | 9 | Polish, tray, installer | Planned |
 
 ## Setup (Windows 10/11)
@@ -68,6 +68,7 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   | To-dos | "add milk to my list", "मेरी लिस्ट में दूध लाना जोड़ो", "यादीत भाजी टाक", "what's on my to-do list?", "milk is done" / "दूध लाना हो गया" |
   | Briefing | "what's my day like?", "आज का प्लान", "आजचं नियोजन सांग" |
   | Bigger AI | "write a Python script that renames my photos by date", "should I buy or lease a car? think it through", "summarise report.pdf", "what's this error on my screen?", "ask Claude …", "जेमिनी से पूछो …", "ChatGPTला विचार …", "how much AI budget have I used?", "mark the Medical folder as private" |
+  | Skills | "show my skills", "मेरी स्किल्स दिखाओ", "forget that skill" (asks first), "do it differently next time", "पुढच्या वेळी वेगळ्या पद्धतीने कर" |
   | Browser | "open irctc.co.in", "search for train tickets to Pune and open the first result", "fill this form with my details", "scroll down", "go back", "what's on this page?" |
 
 - **Stop everything:** say **"Onyx stop"** (or "रुको", "थांबा", "बस"), type `stop`, press **Ctrl+Alt+Esc**, or pick *Stop everything* in the circle's right-click menu. (While Onyx is talking its mic is off to avoid echo, so use the hotkey or wait for the sentence to end. Talking over Onyx comes in Phase 8.)
@@ -106,6 +107,35 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## Skills: learning from what worked (Phase 7)
+
+When Onyx finishes a task that took **two or more steps**, it saves how it did it as a **skill**: a readable JSON file in `data/skills/`. Next time you ask for the same kind of thing, it replays those steps directly, **without asking the model to plan**, so it's much faster (in the tests: 0 model calls instead of 2). There's no retraining; learning means saved skills, memory and your feedback.
+
+```json
+{
+  "name": "open my {name}",
+  "triggers": ["open my {name}"],
+  "params": ["name"],
+  "steps": [
+    {"tool": "find_files", "args": {"name": "{name}"}},
+    {"tool": "open_file", "args": {"path": "{step1}"}}
+  ],
+  "examples": ["open my resume"],
+  "stats": {"uses": 3, "successes": 3, "failures": 0, "learned_seconds": 4.1, "replay_seconds": 0.12}
+}
+```
+
+- **It generalises.** Words from your command that appear in the steps become parameters ("open my **resume**" → `{name}`), and results of earlier steps are passed along (`{step1}`). So "open my cover letter" uses the same skill. Browser steps are saved by the button's or field's name ("Submit application"), not its page-specific number.
+- **It stays safe.** Replayed steps go through the same safety gate as everything else: a delete still asks, payments are still blocked. Nothing with a password, OTP or bank detail is ever saved as a skill.
+- **It repairs itself.** If a replayed step fails (say a file was renamed), the brain takes over from there and is told to try a different approach: another tool, the browser, or looking at the screen. What worked is saved back into the skill.
+- **You're in charge.**
+  - "Show my skills" lists them.
+  - "Forget that skill" deletes the last one used, after asking. "Forget the skill for <task>" deletes a particular one.
+  - "Do it differently next time" retires a skill. Next time the brain plans afresh, knowing what you didn't want, and the new way replaces the old one.
+  - You can also open, edit or delete the JSON files yourself.
+  - `SKILLS = False` in `config.py` turns learning off.
+- Single-step commands ("open Notepad", "volume 40") don't need skills: they're already instant.
 
 ## AI manager (Phase 6)
 
@@ -290,6 +320,7 @@ Everything is in `config.py`: Ollama model and URL, Whisper size and device, wak
 - Better Hindi/Marathi recognition: `ONYX_WHISPER_MODEL=medium` (needs a GPU to be fast).
 - A smarter brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b` (needs about 8 GB of RAM).
 - Add an app: add an entry to `APPS` with its exe (or URI) and spoken names. Most installed apps work already through the Start Menu.
+- Skills: `SKILLS` (on/off). The skills themselves are the files in `data/skills/`.
 - AI manager settings: `AI_MODELS`, `AI_ROUTES`, `AI_MONTHLY_BUDGET_USD`, `AI_BUDGET_WARN`, `AI_SHARE_MEMORY`, `PRIVATE_PATHS`, `AI_ANSWERS_DIR`, `AI_LONG_CHARS`.
 - Memory settings: `EMBED_MODEL`, `MEMORY_TOP_K`, `MEMORY_MIN_SCORE`, `TASK_MEMORY`, `SUMMARY_EVERY`, `REMINDER_MISSED_HOURS`, `ALARM_REPEATS`, `ALARM_REPEAT_SECONDS`, `SNOOZE_MINUTES`, `CHIME`.
 - Safety settings: `SAFETY_CONFIRM`, `SAFETY_BLOCK`, `KILL_HOTKEY` (`""` turns it off), `STOP_WORDS`, `CONFIRM_TIMEOUT`.
@@ -337,6 +368,15 @@ Phase 4 adds:
   - reminders survive a restart, and missed ones are caught up at the next start
   - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
   - Marathi and Hindi end to end
+
+Phase 7 adds `tests/test_skills.py`. It covers:
+- **Acceptance:** with a model that takes 0.4 s per call, the second "open my resume" makes **0** model calls (the first made 2) and is over 4× faster.
+- **Reuse:** the skill handles a new parameter ("open my cover letter").
+- **Recovery:** after a failed step, the brain finishes another way and the skill is updated.
+- **Safety and controls:** a replayed delete still asks first; show / forget / "do it differently" in three languages.
+- **Generalising:** what is never learned, matching by element name for browser steps, and broken skill files.
+
+Two mutation checks prove these tests would catch replay being switched off, or replay skipping confirmations.
 
 Phase 6 adds `tests/test_ai.py`. The real Anthropic, OpenAI and Google SDKs run against a local fake of their APIs (`tests/fake_clouds.py`). It covers:
 - **Routing:** code → Claude, reasoning → ChatGPT, a 20-page PDF → Gemini Pro, a simple question → local (no cloud call), the screen → Gemini Flash.
@@ -386,6 +426,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 18. "next song"
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
+
+### Phase 7 acceptance test (on your PC)
+
+1. "Onyx, open my resume" (or any file you have). Watch `data/logs/onyx.log`: the model plans two steps (find, then open), and `skill saved` appears.
+2. Look at the new file in `data/skills/`.
+3. Say it again. The log shows `using skill 'open my {name}'`, with no model call, and it opens noticeably faster.
+4. "Onyx, open my <another file>": same skill, new file.
+5. "Onyx, show my skills", then "do it differently next time", then "forget that skill".
 
 ### Phase 6 acceptance test (on your PC)
 
@@ -467,6 +515,12 @@ safety/
   audit_log.py  one JSON line per action
   killswitch.py "Onyx stop" and friends
   hotkey.py     Ctrl+Alt+Esc
+skills/
+  learn.py      turn a successful multi-step run into a skill (parameters, {stepN} references)
+  match.py      find the skill for a command
+  runner.py     replay a skill through the normal safety gate
+  store.py      data/skills/*.json
+  intents.py    "show my skills", "forget that skill", "do it differently next time"
 ai_manager/
   router.py     task kind -> ordered models; prompt; fallback; save the full answer
   claude.py / openai.py / gemini.py / ollama.py   one file per provider (official SDKs / local Ollama)
@@ -502,6 +556,7 @@ tools/
   screen.py     describe the screen, click by sight (logged)
   web.py        web search, read a page, open a site
   ai.py         ask_ai, ai_usage, mark_private
+  skills.py     list_skills, forget_skill, redo_skill
   browser.py    browser_open / search / read / click / type / fill_form / select / scroll / look
   memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/

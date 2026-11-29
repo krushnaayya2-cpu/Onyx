@@ -235,6 +235,10 @@ PRIVATE_PATHS: list[str] = []  # folders whose files never go to a cloud model (
 AI_ANSWERS_DIR = _env("AI_ANSWERS_DIR", "")  # empty = Documents\Onyx answers
 AI_BASE_URLS: dict[str, str] = {}  # provider -> base URL override (tests, proxies)
 
+# --- Skills (Phase 7) ---------------------------------------------------------------
+# Tasks that took several steps are saved in data/skills/*.json and replayed next time.
+SKILLS = _env("SKILLS", True)
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

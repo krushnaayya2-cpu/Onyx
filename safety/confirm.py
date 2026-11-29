@@ -98,6 +98,11 @@ def _browser_question(args: dict, lang: str) -> str:
     return (BROWSER_CLICK.get(lang) or BROWSER_CLICK["en"]).format(filled=filled, name=el.get("name") or "it")
 
 
+QUESTIONS["forget_skill"] = {
+    "en": "Should I forget how to \"{skill}\"? Yes or no?",
+    "hi": "क्या मैं \"{skill}\" करने का तरीका भूल जाऊँ? हाँ या ना?",
+    "mr": "मी \"{skill}\" करण्याची पद्धत विसरू का? हो किंवा नाही?",
+}
 GENERIC = {
     "en": "I'm about to {what}. Should I go ahead? Yes or no?",
     "hi": "मैं यह करने वाली हूँ: {what}। करूँ? हाँ या ना?",
@@ -131,6 +136,13 @@ def question(tool: str, args: dict, english: str, lang: str) -> str:
             return _browser_question(args, lang if lang in ("en", "hi", "mr") else "en")
         except Exception:
             pass
+    if tool == "forget_skill":
+        try:
+            from skills import store
+            s = store.find_by_name(args["name"]) if args.get("name") else store.last_used()
+            shown["skill"] = (s.examples[0] if s and s.examples else s.name) if s else args.get("name", "")
+        except Exception:
+            shown["skill"] = args.get("name", "")
     if tool == "forget":
         try:
             from tools.memory import resolve_forget

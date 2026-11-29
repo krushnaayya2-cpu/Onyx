@@ -36,6 +36,7 @@ _P = {
         "mr": "मायक्रोफोन सापडला नाही, कृपया टर्मिनलमध्ये लिहा.",
     },
     "stopped": {"en": "Stopped.", "hi": "रुक गई।", "mr": "थांबले."},
+    "done": {"en": "Done.", "hi": "हो गया।", "mr": "झालं."},
     "cancelled": {"en": "Okay, I won't.", "hi": "ठीक है, नहीं करूँगी।", "mr": "ठीक आहे, करणार नाही."},
     "browser_credentials": {
         "en": "Please type that password or code in the browser yourself, then say done.",

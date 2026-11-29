@@ -57,6 +57,7 @@ class FakeOllama:
     def __init__(self):
         self.reply = '{"lang": "en", "say": "Hello.", "tool": null, "args": {}}'
         self.replies = []  # if set, used one per request (multi-step tests)
+        self.delay = 0.0  # seconds per chat request, like a real model thinking
         self.chunk = 7
         self.models = [config.OLLAMA_MODEL]
         self.requests = []
@@ -91,6 +92,9 @@ class FakeOllama:
                     self.wfile.write(body)
                     return
                 outer.requests.append(data)
+                if outer.delay:
+                    import time as _t
+                    _t.sleep(outer.delay)
                 if data.get("model") not in outer.models:
                     self.send_response(404)
                     self.end_headers()

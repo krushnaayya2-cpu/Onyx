@@ -120,6 +120,8 @@ TOOL_RULES: dict[str, Rule] = {
     "browser_back": "open", "browser_wait_for_user": "read", "browser_close": "window",
     # AI manager
     "ask_ai": "ai", "ai_usage": "read", "mark_private": "note",
+    # skills
+    "list_skills": "read", "forget_skill": "delete", "redo_skill": "note",
 }
 
 
