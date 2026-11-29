@@ -272,7 +272,7 @@ def wifi_status() -> ToolResult:
     return ToolResult(True, "Wi-Fi is not connected", info)
 
 
-@tool(confirm="turn Wi-Fi off (disconnect)", needs_confirm=lambda a: str(a.get("action", "")).lower() == "off")
+@tool(confirm="turn Wi-Fi {action}")
 def wifi(action: str) -> ToolResult:
     """Turn Wi-Fi "off" (disconnect, asks first) or "on" (reconnect to the last network)."""
     a = str(action).strip().lower()

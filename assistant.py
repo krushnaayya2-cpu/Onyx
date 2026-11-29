@@ -18,8 +18,12 @@ from typing import Callable, Optional
 import config
 import intents
 import phrases
-from answers import is_yes
 from brain import Brain, BrainError
+from safety import audit_log, context
+from safety import confirm as safe_confirm
+from safety import requests as guard
+from safety.killswitch import is_stop, kill
+from safety.sensitive import redact
 from tools import TOOLS, run_tool
 from state import State
 from voice.mic import MicError, Microphone
@@ -61,10 +65,28 @@ class Assistant:
         self.voice_ready = threading.Event()  # set once the mic is calibrated
         self.expecting_answer = threading.Event()  # a yes/no question is waiting
         self.answers: "queue.Queue[str]" = queue.Queue()
+        kill.on_trigger(self._on_kill)
+
+    def _on_kill(self) -> None:
+        """Kill switch pulled: silence, forget queued work, answer any question with no."""
+        self.speaker.stop()
+        while True:
+            try:
+                self.commands.get_nowait()
+            except queue.Empty:
+                break
+        if self.expecting_answer.is_set():
+            self.answers.put("")
+        if not self.busy.is_set():
+            self.state.set_mode("idle")
 
     # --- entry points --------------------------------------------------------
     def submit(self, text: str, lang: Optional[str] = None, source: str = "text") -> None:
         text = text.strip()
+        command = match_wake(text).command if match_wake(text).matched else text
+        if text and is_stop(command):
+            kill.trigger(source)  # never queued: acts immediately
+            return
         if text and self.expecting_answer.is_set():
             self.answers.put(text)  # the reply to "Should I...? yes or no"
             return
@@ -80,6 +102,8 @@ class Assistant:
                 continue
             try:
                 self.handle(cmd)
+                if kill.halted:
+                    self.speaker.say(phrases.say("stopped", self.last_lang), self.last_lang)
             except Exception:
                 log.exception("command failed: %s", cmd.text)
                 self._speak(phrases.say("error", cmd.lang), cmd.lang)
@@ -99,13 +123,23 @@ class Assistant:
             wm = match_wake(text)  # "onyx open notepad" typed works too
             if wm.matched:
                 text = wm.command
+        kill.reset()  # a new command starts with the switch released
+        context.set_command(text, cmd.source)
         log.info("command [%s/%s]: %s", cmd.source, lang, text)
         if cmd.source == "voice":
-            self.printer(f"You: {text}")
+            self.printer(f"You: {redact(text)}")
         if not text:
             self._speak(phrases.say("yes", lang), lang)
             return
         self.state.set_mode("thinking")
+
+        refusal = guard.screen(text)
+        if refusal:
+            # Payments, trading, CAPTCHAs, exams, secrets: refuse before planning anything.
+            audit_log.write("refused", kind=refusal)
+            log.info("refused (%s)", refusal)
+            self._speak(guard.reply(refusal, lang if lang in config.LANGUAGES else "en"), lang)
+            return
 
         if config.QUICK_INTENTS:
             intent = intents.match(text, lang)
@@ -130,7 +164,7 @@ class Assistant:
         """Ask the brain; run the tool it picks; show it info/failures so it can answer or continue."""
         reply = self._think(text, lang)
         steps = 0
-        while reply is not None and reply.tool:
+        while reply is not None and reply.tool and not kill.halted:
             lang = reply.lang or lang
             self.last_lang = lang
             result = run_tool(reply.tool, reply.args, confirm=self.confirm)
@@ -138,6 +172,8 @@ class Assistant:
                 return
             if not result.ok:
                 self.printer(f"  ({result.message})")
+            if result.message.startswith("stopped") or kill.halted:
+                return
             if result.message.startswith("cancelled"):
                 self._speak(phrases.say("cancelled", lang), lang)
                 return
@@ -158,6 +194,8 @@ class Assistant:
         reply_lang, reply = lang, None
         try:
             for kind, value in self.brain.think(text, lang, tool_result=tool_result):
+                if kill.halted:
+                    return None  # stop listening to the model mid-sentence
                 if kind == "sentence":
                     sentence, slang = value
                     if slang in config.LANGUAGES:
@@ -176,12 +214,15 @@ class Assistant:
 
     # --- confirmation -------------------------------------------------------------
     def confirm(self, tool, args: dict, english: str) -> bool:
-        """Ask aloud and wait for a spoken (or typed) yes. Unclear or silent = no."""
+        """Say exactly what will happen; wait for a spoken (or typed) yes. Unclear or silent = no."""
+        if kill.halted:
+            return False
         lang = self.last_lang
-        question = phrases.confirm_question(tool.name, args, english, lang)
+        question = safe_confirm.question(tool.name, args, english, lang)
         while not self.answers.empty():
             self.answers.get_nowait()
         self.expecting_answer.set()
+        answer = None
         try:
             self._speak(question, lang)
             self.speaker.wait(timeout=30)
@@ -194,12 +235,15 @@ class Assistant:
                 answer = None
         finally:
             self.expecting_answer.clear()
-        ok = is_yes(answer)
-        log.info("confirm %s(%s): answer=%r -> %s", tool.name, args, answer, "yes" if ok else "no")
+        ok = safe_confirm.is_yes(answer) and not kill.halted
+        log.info("confirm %s: answer=%r -> %s", tool.name, redact(answer or ""), "yes" if ok else "no")
+        audit_log.write("confirmation", tool=tool.name, question=question, answer=answer or "", yes=ok)
         self.state.set_mode("thinking")
         return ok
 
     def _speak(self, text: str, lang: str) -> None:
+        if kill.halted:
+            return  # after "stop", nothing more is said (except "Stopped.")
         self.speaker.say(text, lang if lang in config.VOICES else config.DEFAULT_LANG)
 
     # --- voice ----------------------------------------------------------------
@@ -237,8 +281,14 @@ class Assistant:
                 continue
             last_frame = now
             answering = self.expecting_answer.is_set()
-            if self.state.paused or (self.busy.is_set() and not answering):
+            if self.state.paused:
                 seg.reset()
+                continue
+            if self.busy.is_set() and not answering:
+                # Busy: only "Onyx stop" / "stop" / "रुको" is listened for.
+                utterance = seg.feed(frame)
+                if utterance is not None:
+                    self._check_stop(utterance)
                 continue
 
             awaiting = now < awaiting_until or answering
@@ -274,6 +324,9 @@ class Assistant:
             log.info("heard [%s %.2f, %.2fs]: %s", tr.lang, tr.lang_prob, tr.seconds, tr.text)
 
             if answering:
+                if is_stop(tr.text):
+                    kill.trigger("voice")
+                    continue
                 self.answers.put(tr.text)  # yes/no for confirm(); no wake word needed
                 continue
             if awaiting:
@@ -289,12 +342,27 @@ class Assistant:
             if not wm.matched:
                 self.state.set_mode("idle")
                 continue
+            if wm.command and is_stop(wm.command):
+                kill.trigger("voice")
+                self.state.set_mode("idle")
+                continue
             if wm.command:
                 self.submit(wm.command, tr.lang, "voice")
             else:
                 # Bare "Onyx": wait for the command.
                 awaiting_until = time.monotonic() + config.COMMAND_TIMEOUT
                 self.state.set_mode("listening")
+
+    def _check_stop(self, utterance) -> None:
+        try:
+            text = self.stt.transcribe(utterance).text
+        except Exception:
+            log.exception("transcription failed")
+            return
+        wm = match_wake(text)
+        if is_stop(wm.command if wm.matched else text):
+            log.info("heard stop while busy: %s", text)
+            kill.trigger("voice")
 
     def _recover_mic(self) -> None:
         log.warning("microphone stopped sending audio; reopening")

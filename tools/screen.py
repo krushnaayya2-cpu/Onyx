@@ -96,7 +96,7 @@ def locate(target: str) -> tuple[int, int, str]:
     return round(x / scale), round(y / scale), str(data.get("label", target))
 
 
-@tool(confirm="click on '{target}' on the screen", needs_confirm=lambda a: bool(config.SCREEN_CLICK_CONFIRM))
+@tool(confirm="click on '{target}' on the screen")
 def click_on(target: str) -> ToolResult:
     """Click a button/link/icon you can describe, by looking at the screen (use only when no other tool fits)."""
     try:

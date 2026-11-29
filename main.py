@@ -22,15 +22,32 @@ from state import state
 log = logging.getLogger("onyx")
 
 
+class RedactSecrets(logging.Filter):
+    """No password, OTP or card number ever reaches a log file or the console."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        from safety.sensitive import redact
+        try:
+            msg = record.getMessage()
+        except Exception:
+            return True
+        clean = redact(msg)
+        if clean != msg:
+            record.msg, record.args = clean, ()
+        return True
+
+
 def setup_logging(verbose: bool) -> None:
     config.LOG_DIR.mkdir(parents=True, exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     fileh = logging.handlers.RotatingFileHandler(config.LOG_DIR / "onyx.log", maxBytes=2_000_000,
                                                  backupCount=3, encoding="utf-8")
     fileh.setFormatter(fmt)
+    fileh.addFilter(RedactSecrets())
     console = logging.StreamHandler()
     console.setFormatter(logging.Formatter("  [%(name)s] %(message)s"))
     console.setLevel(logging.INFO if verbose else logging.WARNING)
+    console.addFilter(RedactSecrets())
     root = logging.getLogger()
     root.setLevel(logging.INFO)
     root.addHandler(fileh)
@@ -162,6 +179,14 @@ def main() -> int:
                 log.exception("voice loop crashed; typed commands still work")
         return run
 
+    from safety.hotkey import Hotkey
+    from safety.killswitch import kill
+    hotkey = Hotkey(config.KILL_HOTKEY, lambda: kill.trigger("hotkey"))
+    if hotkey.start():
+        print(f"  Kill switch: say \"Onyx stop\" or press {config.KILL_HOTKEY.title()}.")
+    elif sys.platform == "win32" and config.KILL_HOTKEY:
+        print(f"  ! kill-switch hotkey unavailable: {hotkey.failed}. Say \"Onyx stop\" or use the circle's menu.")
+
     signal.signal(signal.SIGINT, lambda *_: state.quit())
     threading.Thread(target=startup, name="startup", daemon=True).start()
 
@@ -169,7 +194,7 @@ def main() -> int:
     if not args.no_orb:
         try:
             from orb import Orb
-            orb = Orb(state)
+            orb = Orb(state, on_stop=lambda: kill.trigger("orb"))
         except Exception as e:  # no display / tkinter missing
             log.warning("orb unavailable: %s", e)
             print(f"  (orb unavailable: {e})")
@@ -177,6 +202,7 @@ def main() -> int:
         orb.run()
     else:
         state.stop_event.wait()
+    hotkey.stop()
     if mic:
         mic.stop()
     print("  Bye.")

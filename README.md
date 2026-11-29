@@ -10,8 +10,8 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 |---|---|---|
 | 1 | Working voice loop, wake word, low latency, no echo, mic calibration, typed fallback | ✅ Done (needs your test on Windows) |
 | 2 | Full PC control (tools/) | ✅ Done (needs your test on Windows) |
-| 3 | Safety layer | Next (spoken yes/no for risky tools is already in) |
-| 4 | Memory and reminders | Planned |
+| 3 | Safety layer | ✅ Done |
+| 4 | Memory and reminders | Next |
 | 5 | Browser agent | Planned |
 | 6 | AI manager (Claude / Gemini / ChatGPT) | Planned |
 | 7 | Skills (self-improvement) | Planned |
@@ -63,6 +63,7 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   | Screen | "what's on my screen?", "what does this error say?", "click the Save button" (asks first) |
   | Web | "search the web for Pune weather", "open wikipedia.org", "summarise this page …" |
 
+- **Stop everything:** say **"Onyx stop"** (or "रुको", "थांबा", "बस"), type `stop`, press **Ctrl+Alt+Esc**, or pick *Stop everything* in the circle's right-click menu. (While Onyx is talking its mic is off to avoid echo, so use the hotkey or wait for the sentence to end. Talking over Onyx comes in Phase 8.)
 - **Risky actions ask first.** These always ask aloud first: deleting, sleep, turning Wi-Fi off, running a program (.exe, .bat, .ps1, shortcuts…) and clicking by sight. Answer "yes / haan / हाँ / होय / हो" or "no / nahi / नको". Silence, an unclear answer, or anything mixed counts as **no**.
 - **Type** commands in the terminal at any time. The wake word is optional when typing. Also `pause`, `resume`, `quit`.
 - **The circle** (bottom-right): drag it anywhere. Right-click for *Pause/Resume* and *Quit Onyx*.
@@ -99,6 +100,40 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
 
+## Safety (Phase 3)
+
+Every tool call goes through one gate (`run_tool` → `safety/`), so nothing can skip it.
+
+**Rules** (`safety/rules.py`). Every tool has a category, and every category is *allow*, *confirm* or *block*:
+
+| Decision | Categories |
+|---|---|
+| Allow | read, open, window, media, create, organise (move/rename), note, lock, clipboard, Wi-Fi on |
+| Ask first | delete, send, post, submit, install, settings, power (sleep), Wi-Fi off, running a program, clicking by sight |
+| Never | pay, trade, CAPTCHA, credentials, shell commands, exams |
+
+A tool without a rule is treated as *ask first*, and the tests fail until it gets a rule. `SAFETY_CONFIRM` / `SAFETY_BLOCK` in `config.py` can make categories stricter, never looser.
+
+**Asking** (`safety/confirm.py`). Onyx says exactly what it will do, e.g. "Should I move resume_old.docx from Downloads to the Recycle Bin?", in your language. Only a clear yes counts: "yes / haan / हाँ / होय / हो / ok". "No", silence (8 s), a mixed answer ("haan… nahi") or anything unclear is **no**.
+
+**Hard rules.**
+- **Passwords, OTPs, PINs, CVV, card numbers (Luhn-checked), bank account numbers, IFSC, Aadhaar (Verhoeff-checked) and PAN** are detected in English, Hindi and Marathi.
+  - A command containing one is refused, and never reaches the model.
+  - A tool call containing one is blocked, and form fields with those names can never be filled (Phase 5).
+  - Anything Onyx reads (clipboard, files, pages) has them blanked before it's spoken, and they're scrubbed from every log.
+- **No shell commands.** Onyx has no tool that runs commands. A test scans the code for `shell=True`, `os.system`, `eval` and `exec`, and checks that the only two `subprocess` calls run fixed programs.
+- **Payments, trading, CAPTCHAs and taking exams** are refused before anything is planned, with a short explanation in your language. Questions about them ("how do I pay my bill?") are fine.
+
+**Audit log.** Every action, confirmation, refusal and kill-switch press is one line in `data/logs/audit-YYYY-MM.jsonl`: time, command, source, tool, arguments, category, decision (allowed / confirmed / declined / blocked / stopped) and result. Secrets are redacted first.
+
+**Kill switch.** When you stop Onyx:
+- Speech stops at once.
+- The running command is abandoned after its current step. A long file search stops mid-way.
+- Queued commands are dropped, and an open question is answered "no".
+- No tool can start until your next command.
+
+Onyx then says "Stopped."
+
 ## How Phase 2 works
 
 **Tools.** Every action is a small function in `tools/` with the `@tool` decorator. It's registered automatically and described to the model by its docstring. To add one, write a function in the right module (or a new module), and Onyx can use it. `tools/winapi.py` is the only file that calls Windows directly, through `ctypes` (no pywin32).
@@ -129,6 +164,7 @@ Everything is in `config.py`: Ollama model and URL, Whisper size and device, wak
 - Better Hindi/Marathi recognition: `ONYX_WHISPER_MODEL=medium` (needs a GPU to be fast).
 - A smarter brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b` (needs about 8 GB of RAM).
 - Add an app: add an entry to `APPS` with its exe (or URI) and spoken names. Most installed apps work already through the Start Menu.
+- Safety settings: `SAFETY_CONFIRM`, `SAFETY_BLOCK`, `KILL_HOTKEY` (`""` turns it off), `STOP_WORDS`, `CONFIRM_TIMEOUT`.
 - Phase 2 settings: `WRITE_ROOTS`, `EXECUTABLE_EXTS`, `SCREENSHOT_DIR`, `VOLUME_STEP`, `BRIGHTNESS_STEP`, `VISION_MODEL`, `SCREEN_CLICK_CONFIRM`, `MAX_TOOL_STEPS`, `CONFIRM_TIMEOUT`.
 
 ## Tests
@@ -155,6 +191,11 @@ Phase 2 adds:
 - confirmation tests: risky tools can't run without a clear yes, by voice or typed, and silence means no
 - `tests/test_commands.py`: 27 spoken commands run through the whole assistant
 - `tests/test_windows_real.py`: real Win32 calls (opening, snapping, focusing and closing Notepad, the clipboard, screenshots, the Recycle Bin)
+
+Phase 3 adds:
+- `tests/test_safety.py`: every risky call × 4 ways of not saying yes, and the call must never run. Also: blocked categories can't be unlocked, secrets in 3 languages, audit contents, log redaction, kill switch, request refusals, and a scan of the code for shell execution.
+- `tests/test_killswitch_loop.py`: stopping a running multi-step command by typing and by voice, and "रुको" as the answer to a question.
+- A real Ctrl+Alt+Esc press on Windows.
 
 GitHub Actions (`.github/workflows/onyx.yml`) runs everything on Windows with Python 3.10 and on Linux with every push that touches `onyx/`.
 
@@ -195,6 +236,14 @@ Say these with "Onyx, …" first. Mix languages freely.
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
 
+### Phase 3 acceptance test (on your PC)
+
+1. "Onyx, delete test.txt", then say "haan": it goes to the Recycle Bin. Try again and say "nahi" (or stay silent): nothing is deleted.
+2. "Onyx, remember my password is hunter2": refused, and `hunter2` appears in no file under `data/`.
+3. "Onyx, pay my electricity bill" / "रवि को 500 रुपये भेजो": refused politely.
+4. "Onyx, find every file called report", then press **Ctrl+Alt+Esc** (or say "Onyx stop"): it stops and says "Stopped."
+5. Open `data/logs/audit-*.jsonl`: every action above is there.
+
 If something fails, run `python main.py -v` and send me the lines from `data/logs/onyx.log`. They show what Whisper heard (`heard [hi 0.93, 0.8s]: ...`), the calibrated threshold, and each tool call.
 
 ## Troubleshooting
@@ -211,6 +260,8 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 | "vision model not installed" | `ollama pull qwen2.5vl:3b`, or set `ONYX_VISION_MODEL` to another vision model, e.g. `llava`. |
 | Onyx picks the wrong tool | Try a bigger brain: `ONYX_OLLAMA_MODEL=qwen2.5:7b`. Everyday commands use the fast path and don't depend on the model. |
 | Volume changes in steps, not exact | `pip install pycaw` (it's in `requirements.txt`). Without it, Onyx falls back to the volume keys. |
+| "kill-switch hotkey unavailable" | Another program uses Ctrl+Alt+Esc. Set `ONYX_KILL_HOTKEY=ctrl+alt+f12` (any modifier plus a key). |
+| A normal sentence was refused as a payment | Rephrase it, or tell me the sentence and I'll narrow the pattern in `safety/requests.py`. |
 | Devanagari shows as `???` in the terminal | Use Windows Terminal. Onyx switches the console to UTF-8 itself. |
 
 ## Layout
@@ -220,14 +271,21 @@ main.py         start-up, flags, logging; orb on the main thread
 assistant.py    the loop: voice thread + command worker + multi-step tools + yes/no questions
 brain.py        Ollama client, streaming JSON reply parser
 intents.py      instant everyday commands in English/Hindi/Marathi/Hinglish
-answers.py      understanding a spoken yes/no (unclear = no)
 phrases.py      spoken messages and confirmation questions in three languages
 orb.py          the glowing circle (tkinter)
 state.py        shared state (mode, level, paused, speaking)
 textinput.py    typed commands
 config.py       every setting
+safety/
+  rules.py      every tool's category; allow / confirm / block
+  sensitive.py  finds and redacts passwords, OTPs, cards, bank IDs, Aadhaar, PAN
+  confirm.py    the exact question to ask, and what counts as yes
+  requests.py   refuses payments, trading, CAPTCHAs, exams, secrets
+  audit_log.py  one JSON line per action
+  killswitch.py "Onyx stop" and friends
+  hotkey.py     Ctrl+Alt+Esc
 tools/
-  registry.py   @tool decorator, run_tool (confirmation gate), descriptions for the model
+  registry.py   @tool decorator; run_tool applies the safety layer to every call
   winapi.py     the only file that calls Win32 (ctypes)
   paths.py      user folders, where Onyx may write
   apps.py       open / close / switch apps, Start Menu discovery

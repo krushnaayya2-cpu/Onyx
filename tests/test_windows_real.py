@@ -131,3 +131,37 @@ def test_recycle_bin_delete(tmp_path):
     p.write_text("x")
     files._recycle(p)
     assert not p.exists()
+
+
+def _press_combo(*vks):
+    import ctypes
+    u = ctypes.WinDLL("user32")
+    for vk in vks:
+        u.keybd_event(vk, 0, 0, 0)
+    for vk in reversed(vks):
+        u.keybd_event(vk, 0, 2, 0)
+
+
+def test_kill_switch_hotkey_ctrl_alt_esc():
+    import threading
+
+    from safety.hotkey import Hotkey
+    fired = threading.Event()
+    hk = Hotkey("ctrl+alt+esc", fired.set)
+    assert hk.start(), hk.failed
+    try:
+        _press_combo(0x11, 0x12, 0x1B)  # Ctrl, Alt, Esc
+        assert fired.wait(3), "pressing Ctrl+Alt+Esc did not trigger the kill switch"
+    finally:
+        hk.stop()
+
+
+def test_hotkey_already_taken_is_reported():
+    from safety.hotkey import Hotkey
+    a = Hotkey("ctrl+alt+f11", lambda: None)
+    b = Hotkey("ctrl+alt+f11", lambda: None)
+    assert a.start()
+    try:
+        assert not b.start() and "already used" in b.failed
+    finally:
+        a.stop()

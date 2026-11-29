@@ -57,7 +57,9 @@ def search(query: str, roots: list[Path], folders_only: bool = False) -> list[tu
     deadline = time.monotonic() + config.FILE_SEARCH_SECONDS
     seen = 0
     queue = list(roots)
+    from safety.killswitch import kill
     while queue and seen < config.FILE_SEARCH_MAX_ENTRIES and time.monotonic() < deadline:
+        kill.check()  # "Onyx stop" ends a long search
         d = queue.pop(0)
         try:
             with os.scandir(d) as it:
@@ -118,14 +120,7 @@ def find_files(name: str, folder: str = "") -> ToolResult:
     return ToolResult(True, f"found {len(found)}: " + "; ".join(found), [str(p) for _, p in hits])
 
 
-def _is_program(args: dict) -> bool:
-    try:
-        return _locate(str(args.get("path", ""))).suffix.lower() in config.EXECUTABLE_EXTS
-    except (FileNotFoundError, ValueError):
-        return False
-
-
-@tool(confirm="run the program {path}", needs_confirm=_is_program)
+@tool(confirm="run the program {path}")
 def open_file(path: str) -> ToolResult:
     """Open a file or folder with its normal app (a full path, or just its name)."""
     p = _locate(path)

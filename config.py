@@ -156,6 +156,17 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Onyx/0.2"
 MAX_TOOL_STEPS = 3
 CONFIRM_TIMEOUT = 8.0  # seconds to wait for a spoken yes/no
 
+# --- Safety (Phase 3) -------------------------------------------------------------
+# The rules themselves are in safety/rules.py. These only make things STRICTER:
+# add a category name to ask first ("organise") or to never allow it ("open").
+SAFETY_CONFIRM: set[str] = set()
+SAFETY_BLOCK: set[str] = set()
+KILL_HOTKEY = _env("KILL_HOTKEY", "ctrl+alt+esc")  # "" to turn the hotkey off
+# Words that stop everything (after "Onyx", or on their own while Onyx is busy).
+STOP_WORDS = ["stop", "stop it", "cancel", "abort", "enough", "bas", "ruko", "ruk jao", "rukk", "thamb", "thamba",
+              "बस", "रुको", "रुक जाओ", "रुकिए", "थांब", "थांबा", "थांबव", "स्टॉप", "बंद करो", "बंद कर"]
+AUDIT_ARG_CHARS = 300  # long arguments are cut in the audit log
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

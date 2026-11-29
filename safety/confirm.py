@@ -1,0 +1,102 @@
+"""Asking before risky actions, and understanding the answer.
+
+The question says exactly what will happen ("Should I move resume_old.docx
+from Downloads to the Recycle Bin?"). Only a clear yes counts:
+silence, mumbling, a mixed answer or anything else is NO.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from pathlib import Path
+from typing import Optional
+
+_YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "haan", "han", "haa", "ha", "hoy", "ho", "ji",
+        "हाँ", "हां", "हा", "हो", "होय", "जी", "ठीक", "बिलकुल", "बिल्कुल", "चलेगा", "चालेल", "proceed", "confirm",
+        "confirmed", "correct", "absolutely", "theek", "thik", "bilkul", "kar", "karo", "do"}
+_NO = {"no", "not", "don", "nope", "nah", "nahi", "nahin", "nai", "na", "nako", "mat", "cancel", "stop", "dont",
+       "don't", "नहीं", "नही", "ना", "नको", "मत", "रहने", "राहू", "wait", "ruko", "रुको", "थांब", "never"}
+_YES_PHRASES = ("go ahead", "do it", "kar do", "कर दो", "कर दे", "करा", "हो कर")
+
+
+def _words(text: str) -> list[str]:
+    text = unicodedata.normalize("NFC", text.lower())
+    return [w for w in re.split(r"[\s,.!?;:।\"']+", text) if w]
+
+
+def is_yes(text: Optional[str]) -> bool:
+    """True only for a clear yes. 'no', mixed answers, silence and mumbles are no."""
+    if not text:
+        return False
+    words = _words(text)
+    if not words or any(w in _NO for w in words):
+        return False
+    if len(words) > 6:
+        return False  # a long answer is not a clear yes
+    low = " ".join(words)
+    return any(w in _YES for w in words) or any(p in low for p in _YES_PHRASES)
+
+
+# Per-tool questions. {name}/{where} come from a "path" argument; other {x} are args.
+QUESTIONS = {
+    "delete_file": {
+        "en": "Should I move {name} from {where} to the Recycle Bin? Yes or no?",
+        "hi": "क्या मैं {where} से {name} को रीसायकल बिन में डाल दूँ? हाँ या ना?",
+        "mr": "मी {where} मधून {name} रीसायकल बिनमध्ये टाकू का? हो किंवा नाही?",
+    },
+    "sleep_pc": {
+        "en": "Should I put the PC to sleep now? Yes or no?",
+        "hi": "क्या मैं अभी पीसी को स्लीप में डाल दूँ? हाँ या ना?",
+        "mr": "आत्ता पीसी स्लीपमध्ये टाकू का? हो किंवा नाही?",
+    },
+    "wifi": {
+        "en": "Should I disconnect Wi-Fi? You'll lose internet until it's back on. Yes or no?",
+        "hi": "क्या मैं वाई-फ़ाई डिस्कनेक्ट कर दूँ? इंटरनेट बंद हो जाएगा। हाँ या ना?",
+        "mr": "वाय-फाय डिस्कनेक्ट करू का? इंटरनेट बंद होईल. हो किंवा नाही?",
+    },
+    "open_file": {
+        "en": "{name} in {where} is a program. Should I run it? Yes or no?",
+        "hi": "{where} में {name} एक प्रोग्राम है। क्या मैं इसे चलाऊँ? हाँ या ना?",
+        "mr": "{where} मधील {name} हा प्रोग्राम आहे. तो चालवू का? हो किंवा नाही?",
+    },
+    "click_on": {
+        "en": "Should I click {target} on the screen? Yes or no?",
+        "hi": "क्या मैं स्क्रीन पर {target} पर क्लिक करूँ? हाँ या ना?",
+        "mr": "स्क्रीनवर {target} वर क्लिक करू का? हो किंवा नाही?",
+    },
+}
+GENERIC = {
+    "en": "I'm about to {what}. Should I go ahead? Yes or no?",
+    "hi": "मैं यह करने वाली हूँ: {what}। करूँ? हाँ या ना?",
+    "mr": "मी हे करणार आहे: {what}. करू का? हो किंवा नाही?",
+}
+_FOLDER_NAMES = {
+    "hi": {"Downloads": "डाउनलोड्स", "Documents": "डॉक्यूमेंट्स", "Desktop": "डेस्कटॉप", "Pictures": "पिक्चर्स"},
+    "mr": {"Downloads": "डाउनलोड्स", "Documents": "डॉक्युमेंट्स", "Desktop": "डेस्कटॉप", "Pictures": "पिक्चर्स"},
+}
+
+
+def _where(path: str, lang: str) -> tuple[str, str]:
+    """(file name, folder name) for a path or bare name, resolved like the tool would."""
+    p = Path(str(path))
+    try:
+        from tools.files import _locate
+        p = _locate(str(path))
+    except Exception:
+        pass
+    folder = p.parent.name or str(p.parent)
+    return p.name or str(path), _FOLDER_NAMES.get(lang, {}).get(folder, folder)
+
+
+def question(tool: str, args: dict, english: str, lang: str) -> str:
+    """The spoken question for a risky tool call."""
+    shown = dict(args)
+    if "path" in args:
+        shown["name"], shown["where"] = _where(args["path"], lang)
+    t = QUESTIONS.get(tool)
+    if t:
+        try:
+            return (t.get(lang) or t["en"]).format(**shown)
+        except (KeyError, IndexError):
+            pass
+    return (GENERIC.get(lang) or GENERIC["en"]).format(what=english)

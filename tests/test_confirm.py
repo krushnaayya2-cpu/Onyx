@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from answers import is_yes
+from safety.confirm import is_yes
 from tools import TOOLS, run_tool
 
 
@@ -39,11 +39,11 @@ def test_risky_tools_cannot_run_unconfirmed(name, monkeypatch, win):
 
 
 def test_every_confirm_tool_has_spoken_questions():
-    import phrases
+    from safety.confirm import QUESTIONS
     for name, t in TOOLS.items():
         if t.confirm:
             for lang in ("en", "hi", "mr"):
-                assert name in phrases.CONFIRM and lang in phrases.CONFIRM[name], name
+                assert name in QUESTIONS and lang in QUESTIONS[name], name
 
 
 # --- through the assistant, by voice --------------------------------------------

@@ -32,12 +32,13 @@ def _mix(c1, c2, t: float) -> str:
 
 
 class Orb:
-    def __init__(self, state: State, on_quit=None):
+    def __init__(self, state: State, on_quit=None, on_stop=None):
         import tkinter as tk
 
         self.tk = tk
         self.state = state
         self.on_quit = on_quit
+        self.on_stop = on_stop
         self.size = config.ORB_SIZE
         self.root = tk.Tk()
         self.root.title("Onyx")
@@ -61,6 +62,8 @@ class Orb:
 
         self.menu = tk.Menu(self.root, tearoff=0)
         self.menu.add_command(label="Pause", command=self.toggle_pause)
+        self.menu.add_command(label=f"Stop everything ({config.KILL_HOTKEY.title()})",
+                              command=lambda: self.on_stop and self.on_stop())
         self.menu.add_separator()
         self.menu.add_command(label="Quit Onyx", command=self.quit)
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
