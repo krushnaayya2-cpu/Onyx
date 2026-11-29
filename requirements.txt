@@ -22,7 +22,7 @@ playwright>=1.49
 # Phase 6: AI manager (official SDKs; a provider without an API key in .env is simply skipped)
 anthropic>=2.14         # Claude
 openai>=3.60            # ChatGPT models
-google-genai>=3.6       # Gemini
+google-genai>=1.30      # Gemini (3.x needs Python 3.11+; 2.x works on 3.10)
 pypdf>=4.0              # reading PDF text (sizes, and for the local model)
 
 # Optional extras live in their own files:
