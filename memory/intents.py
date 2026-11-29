@@ -37,7 +37,8 @@ def guess_lang(text: str, hint: str) -> str:
 
 
 def _r(d: dict, lang: str, **kw) -> str:
-    return (d.get(lang) or d["en"]).format(**kw)
+    from intents import localized
+    return localized(d, lang, **kw)
 
 
 # --- reply builders -----------------------------------------------------------------------

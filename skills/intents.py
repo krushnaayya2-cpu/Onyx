@@ -51,8 +51,10 @@ def match(text: str, hint: str):
         m = rx.match(t)
         if m:
             name = m.group(1) if m.groups() else ""
-            return Intent("forget_skill", {"name": name or ""}, lang, FORGOT[lang])
+            from intents import localized
+            return Intent("forget_skill", {"name": name or ""}, lang, localized(FORGOT, lang))
     for lang, rx in REDO:
         if rx.search(t):
-            return Intent("redo_skill", {}, lang, REDONE[lang])
+            from intents import localized
+            return Intent("redo_skill", {}, lang, localized(REDONE, lang))
     return None

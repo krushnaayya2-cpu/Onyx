@@ -103,6 +103,11 @@ QUESTIONS["forget_skill"] = {
     "hi": "क्या मैं \"{skill}\" करने का तरीका भूल जाऊँ? हाँ या ना?",
     "mr": "मी \"{skill}\" करण्याची पद्धत विसरू का? हो किंवा नाही?",
 }
+QUESTIONS["start_with_windows"] = {
+    "en": "Should I change whether Onyx starts by itself when you sign in to Windows? Yes or no?",
+    "hi": "क्या मैं बदल दूँ कि ओनिक्स विंडोज़ में साइन इन करते ही अपने-आप शुरू हो या नहीं? हाँ या ना?",
+    "mr": "विंडोजमध्ये साइन इन केल्यावर ओनिक्स आपोआप सुरू व्हावं की नाही, ते बदलू का? हो किंवा नाही?",
+}
 GENERIC = {
     "en": "I'm about to {what}. Should I go ahead? Yes or no?",
     "hi": "मैं यह करने वाली हूँ: {what}। करूँ? हाँ या ना?",

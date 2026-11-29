@@ -122,6 +122,9 @@ TOOL_RULES: dict[str, Rule] = {
     "ask_ai": "ai", "ai_usage": "read", "mark_private": "note",
     # skills
     "list_skills": "read", "forget_skill": "delete", "redo_skill": "note",
+    # Onyx's own preferences (not Windows settings) are harmless; starting with Windows asks first
+    "set_reply_language": "note", "set_voice": "note", "set_speech_rate": "note",
+    "start_with_windows": "settings", "open_settings": "open",
 }
 
 

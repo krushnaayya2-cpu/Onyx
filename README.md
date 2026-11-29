@@ -16,33 +16,47 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
 | 6 | AI manager (Claude / Gemini / ChatGPT) | ✅ Done |
 | 7 | Skills (self-improvement) | ✅ Done |
 | 8 | Language and voice quality | ✅ Done |
-| 9 | Polish, tray, installer | Next |
+| 9 | Polish, tray, installer | ✅ Done |
 
 ## Setup (Windows 10/11)
 
-1. Install **Python 3.10+** from python.org (tick *Add python.exe to PATH*).
-2. Install **Ollama** from ollama.com, then pull the models once:
-   ```powershell
-   ollama pull qwen2.5:3b      # the brain
-   ollama pull qwen2.5vl:3b    # optional: lets Onyx look at the screen
-   ollama pull paraphrase-multilingual   # memory search by meaning (Hindi/Marathi/English)
-   ```
-3. In this folder:
-   ```powershell
-   python -m venv .venv
-   .venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
-4. Check everything:
-   ```powershell
-   python main.py --check
-   ```
-   It reports Ollama, the microphone, the Whisper device (CPU or GPU) and the online voice.
-5. Start Onyx:
-   ```powershell
-   python main.py
-   ```
-   The first start downloads the Whisper model (`small`, about 480 MB), which takes a minute.
+**One command.** Open PowerShell in the Onyx folder and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+It:
+1. Finds Python 3.10+, installing 3.12 with winget if needed.
+2. Creates Onyx's own environment (`.venv`) and installs everything.
+3. Installs **Ollama** and downloads the brain (`qwen2.5:3b`) and the memory-search model.
+4. Downloads the offline voices.
+5. Creates `.env` (for optional cloud AI keys) and **Onyx** shortcuts on the Desktop and in the Start Menu.
+6. Runs a self-check.
+
+It's safe to run again.
+
+| Option | Does |
+|---|---|
+| `-Autostart` | start Onyx when you sign in |
+| `-Vision` | also download the screen-reading model (about 3 GB) |
+| `-Model qwen2.5:7b` | a smarter brain, if your PC has 16 GB of RAM |
+| `-NoOllama` `-NoModels` `-NoVoices` `-NoShortcuts` | skip those steps |
+
+Start Onyx from the **Onyx** shortcut (no console window; it lives in the system tray). Or run **`Onyx.cmd`** to see a console showing what it hears and to type commands. The first start downloads the speech model (about 480 MB on CPU).
+
+<details><summary>Manual setup (if you prefer)</summary>
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+ollama pull qwen2.5:3b
+ollama pull paraphrase-multilingual
+python main.py --check
+python main.py
+```
+</details>
 
 ## Using it
 
@@ -80,7 +94,14 @@ Everything runs on your PC: speech recognition (faster-whisper), the brain and t
   - thinking: a spinning ring
   - speaking: ripples
   - paused: grey
-- Flags: `--text` (no microphone), `--no-orb`, `--check`, `-v` (show log lines in the console).
+- **The tray icon** (bottom-right of the taskbar, the small glowing circle) has these entries: Pause listening, Stop everything, Settings…, Open logs, Start with Windows (a tick box), Quit Onyx. The circle's right-click menu has Settings… too.
+- Flags:
+  - `--text`: typed commands only (no microphone)
+  - `--no-orb`: no circle on screen
+  - `--check`: check everything is set up
+  - `-v`: show log lines in the console
+  - `--background`: used when starting with Windows
+  - `--export-memory` / `--wipe-memory`
 - Logs: `data/logs/onyx.log`. Notes: `data/onyx.db`.
 
 ## How Phase 1 works
@@ -107,6 +128,43 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 - A GPU without CUDA libraries: Onyx falls back to the CPU.
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
+
+## Settings, tray and start-up (Phase 9)
+
+Your choices are saved in `data/settings.json` and override `config.py`. There are three ways to change them:
+- **By voice**, in any of the three languages:
+
+  | Say | Does |
+  |---|---|
+  | "change your voice to Hindi", "always speak in English", "हिंदी में बोलो", "मराठीत बोल" | Onyx always replies in that language, even when you speak another (with that language's voice) |
+  | "reply in my language", "मेरी भाषा में बोलो", "माझ्या भाषेत बोल" | back to answering in the language you use (the default) |
+  | "use a male voice" / "use a female voice", "पुरुष की आवाज़ में बोलो" | changes the voice for all three languages |
+  | "speak slower" / "speak faster", "थोड़ा जल्दी बोलो", "हळू बोल" | 10% slower or faster each time |
+  | "start automatically with Windows" | asks first, then adds Onyx to your sign-in programs |
+  | "open your settings" | opens the settings window |
+
+- **The settings window** (tray → Settings…, or the circle's menu). It covers:
+  - reply language
+  - voice
+  - speaking speed
+  - wake word strictness
+  - monthly cloud AI budget
+  - "Onyx stop" interruptions
+  - the reminder chime
+  - start with Windows
+
+  It also has buttons to open the logs and data folders.
+- **Editing `data/settings.json`** while Onyx is closed.
+
+**Start with Windows** is per user. It's a `HKCU\...\Run` entry that starts `pythonw main.py --background`, with no admin rights needed. Turn it on or off from the tray, the settings window, by voice, or with `setup.ps1 -Autostart`.
+
+**Problems are said out loud, in plain words**, not as error codes:
+- "I can't reach Ollama. Please start it."
+- "My language model isn't installed yet."
+- "I couldn't load my speech model, so please type your commands."
+- "The microphone was disconnected. I'll keep trying." … "The microphone is back."
+- "Claude wasn't available, so ChatGPT answered."
+- No internet for the voice → it quietly switches to the offline voice.
 
 ## Language and voice (Phase 8)
 
@@ -403,6 +461,13 @@ Phase 4 adds:
   - repeats, alarms ringing until dismissed, snooze, and the kill switch silencing an alarm
   - Marathi and Hindi end to end
 
+Phase 9 adds `tests/test_desktop.py`. It covers:
+- **Settings:** saving, surviving a restart, validation, and applying to the running assistant.
+- **Settings by voice:** in three languages. After "change your voice to Hindi", an English "open notepad" is answered "नोटपैड खोल रही हूँ।".
+- **Also:** "start with Windows" asks first, the tray menu, and spoken microphone loss and return.
+
+On Windows, CI also writes and removes the real start-up registry entry, opens and saves the real settings window, starts the tray icon, and runs `setup.ps1` (without Ollama and models) into a fresh `.venv`.
+
 Phase 8 adds `tests/test_language_voice.py`. It covers:
 - **Language detection:** English, Hindi, Marathi, Hinglish, Marathi in Latin letters, and mixed scripts and sentences.
 - **Speech output:** what gets said (code, URLs, lists, emoji, length), and a voice per sentence.
@@ -469,6 +534,15 @@ Say these with "Onyx, …" first. Mix languages freely.
 18. "next song"
 19. "search the web for Pune weather"
 20. "what's on my screen?" (needs `qwen2.5vl:3b`)
+
+### Phase 9 acceptance test (on your PC)
+
+1. Run `powershell -ExecutionPolicy Bypass -File setup.ps1`. At the end, `--check` should show `[ok]` lines.
+2. Start Onyx from the Desktop shortcut. A tray icon appears, with no console. Right-click it and try Pause, Settings… and Open logs.
+3. "Onyx, change your voice to Hindi", then "Onyx, open Notepad". The answer is in Hindi. Then "Onyx, reply in my language".
+4. "Onyx, use a male voice", then "speak slower".
+5. Tick **Start with Windows** in the tray, then sign out and back in: Onyx starts by itself.
+6. Quit Ollama and ask a question: Onyx says Ollama isn't running.
 
 ### Phase 8 acceptance test (on your PC)
 
@@ -542,6 +616,12 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 | Onyx clicks the wrong thing on a complex site | Say "read the page" first, or use a bigger model (Phase 6 adds cloud models for hard tasks). Nothing risky can happen without your yes. |
 | Memory search only matches exact words | `ollama pull paraphrase-multilingual` (or set `ONYX_EMBED_MODEL` to another embedding model such as `bge-m3`). Old memories are re-embedded automatically. |
 | A reminder was set for the wrong time | Say the AM/PM or the part of day ("subah", "शाम", "रात्री"). Send me the exact sentence and I'll add it to the time-parser tests. |
+| `setup.ps1` says scripts are disabled | Run it exactly as shown: `powershell -ExecutionPolicy Bypass -File setup.ps1`. This only affects that one run. |
+| `winget` not found | Update "App Installer" from the Microsoft Store, or install Python 3.12 and Ollama by hand, then run `setup.ps1` again. |
+| No tray icon | It may be hidden under the taskbar's ^ arrow: drag it out. `pystray` must be installed (it's in `requirements.txt`). |
+| Onyx doesn't start with Windows | Open the tray menu: is "Start with Windows" ticked? Run `Onyx.cmd` once to see any errors. Logs are in `data/logs`. |
+| The voice is too fast or too slow | "Onyx, speak slower", or the speed slider in Settings. |
+| It answers in the wrong language | "Onyx, reply in my language" (it may be set to a fixed language). For Marathi heard as Hindi, see `WHISPER_RECHECK_MARATHI` and use a bigger Whisper model. |
 | "kill-switch hotkey unavailable" | Another program uses Ctrl+Alt+Esc. Set `ONYX_KILL_HOTKEY=ctrl+alt+f12` (any modifier plus a key). |
 | A normal sentence was refused as a payment | Rephrase it, or tell me the sentence and I'll narrow the pattern in `safety/requests.py`. |
 | Devanagari shows as `???` in the terminal | Use Windows Terminal. Onyx switches the console to UTF-8 itself. |
@@ -555,6 +635,8 @@ brain.py        Ollama client, streaming JSON reply parser
 intents.py      instant everyday commands in English/Hindi/Marathi/Hinglish
 phrases.py      spoken messages and confirmation questions in three languages
 orb.py          the glowing circle (tkinter)
+settings.py     your saved settings (data/settings.json) and how they apply
+setup.ps1       one-command installer;  Onyx.cmd  run with a console
 state.py        shared state (mode, level, paused, speaking)
 textinput.py    typed commands
 config.py       every setting
@@ -566,6 +648,11 @@ safety/
   audit_log.py  one JSON line per action
   killswitch.py "Onyx stop" and friends
   hotkey.py     Ctrl+Alt+Esc
+desktop/
+  tray.py       system tray icon and its menu
+  settings_window.py  the settings window
+  autostart.py  start with Windows (HKCU Run key)
+  intents.py    "change your voice to Hindi", "speak slower", "start with Windows"...
 skills/
   learn.py      turn a successful multi-step run into a skill (parameters, {stepN} references)
   match.py      find the skill for a command
@@ -608,6 +695,7 @@ tools/
   web.py        web search, read a page, open a site
   ai.py         ask_ai, ai_usage, mark_private
   skills.py     list_skills, forget_skill, redo_skill
+  preferences.py  set_reply_language, set_voice, set_speech_rate, start_with_windows, open_settings
   browser.py    browser_open / search / read / click / type / fill_form / select / scroll / look
   memory.py     remember, recall, forget, to-dos, reminders, alarms, briefing, export, wipe
 voice/

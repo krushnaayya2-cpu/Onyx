@@ -179,9 +179,21 @@ _NAMES = {
 }
 
 
+class Localized(str):
+    """A reply that knows how to say itself in another language (fixed reply language)."""
+    regen = None
+
+
+def localized(table: dict, lang: str, **kw) -> "Localized":
+    """table[lang] formatted with kw; callables in kw get the language (e.g. app names)."""
+    vals = {k: (v(lang) if callable(v) else v) for k, v in kw.items()}
+    s = Localized((table.get(lang) or table["en"]).format(**vals))
+    s.regen = lambda l: localized(table, l, **kw)
+    return s
+
+
 def _r(key: str, lang: str, **kw) -> str:
-    table = REPLIES.get(key, REPLIES["media"])
-    return table.get(lang, table["en"]).format(**kw)
+    return localized(REPLIES.get(key, REPLIES["media"]), lang, **kw)
 
 
 def _display(app: str, lang: str) -> str:
@@ -315,7 +327,7 @@ def _app_intent(text: str, lang_hint: str) -> Optional[Intent]:
     elif lang in ("hi", "mr") and lang_hint in ("hi", "mr") and normalize(words[min(verb_at or {0})]) in ("chalu", "suru"):
         lang = lang_hint
     tool = {"open": "open_app", "close": "close_app", "switch": "switch_to_app"}[action]
-    return Intent(tool, {"name": app}, lang, _r(action, lang, app=_display(app, lang)), app=app)
+    return Intent(tool, {"name": app}, lang, _r(action, lang, app=lambda l: _display(app, l)), app=app)
 
 
 # --- matching -------------------------------------------------------------------
@@ -392,6 +404,10 @@ def match(text: str, lang_hint: str = "en") -> Optional[Intent]:
     text = _devanagari_digits(_nfc(text)).strip().rstrip(".!?।").strip()
     if not text:
         return None
+    from desktop import intents as desktop_intents
+    it = desktop_intents.match(text, lang_hint)  # "change your voice to Hindi", "speak slower"...
+    if it:
+        return it
     from skills import intents as skill_intents
     it = skill_intents.match(text, lang_hint)  # "show my skills", "do it differently next time"
     if it:

@@ -18,6 +18,7 @@ from typing import Callable, Optional
 import config
 import intents
 import phrases
+import settings
 from brain import Brain, BrainError
 from memory import context as memory_context
 from memory import conversation, notes, reminders, speech
@@ -163,6 +164,7 @@ class Assistant:
         if cmd.source == "voice":
             # Whisper often hears Marathi as Hindi and Hinglish as English: check the words.
             lang = language.detect(text, lang)
+        self._forced_lang = settings.reply_language()  # "change your voice to Hindi"
         kill.reset()  # a new command starts with the switch released
         context.set_command(text, cmd.source, lang)
         self._command_text = text
@@ -189,6 +191,8 @@ class Assistant:
                 return
         if config.SKILLS and self._try_skill(text, lang):
             return  # done the way it was learned last time, without asking the model to plan
+        if getattr(self, "_forced_lang", None):
+            lang = self._forced_lang
         retired = skill_match.find(text, include_retired=True) if config.SKILLS else None
         replacing = retired[0] if retired and retired[0].retired else None
         self._run = Run(text, lang)
@@ -199,6 +203,12 @@ class Assistant:
 
     def _quick(self, intent: "intents.Intent") -> None:
         """Run a matched everyday command; most take milliseconds, so act first, then talk."""
+        forced = getattr(self, "_forced_lang", None)
+        if forced and intent.lang != forced and intent.tool != "set_reply_language":
+            regen = getattr(intent.reply, "regen", None)
+            intent.lang = forced
+            if regen:
+                intent.reply = regen(forced)
         self.last_lang = intent.lang
         context.set_lang(intent.lang)
         if intent.tool == "ask_ai":
@@ -207,7 +217,10 @@ class Assistant:
         self._remember_task(intent.tool, intent.args, result)
         if result and not result.ok:
             self.printer(f"  ({result.message})")
-            self._speak(intents.fail_reply(intent), intent.lang)
+            if result.message.startswith("cancelled"):
+                self._speak(phrases.say("cancelled", intent.lang), intent.lang)  # you said no
+            elif not result.message.startswith("stopped"):
+                self._speak(intents.fail_reply(intent), intent.lang)
             return
         reply = intent.success_reply(result.data if result else None)
         if reply:
@@ -656,10 +669,16 @@ class Assistant:
 
     def _recover_mic(self) -> None:
         log.warning("microphone stopped sending audio; reopening")
+        lang = self.last_lang
+        if not getattr(self, "_mic_lost", False):
+            self._mic_lost = True
+            self._speak(phrases.say("mic_lost", lang), lang)
         self.mic.stop()
         try:
             self.mic.start()
             log.info("microphone recovered")
+            self._mic_lost = False
+            self._speak(phrases.say("mic_back", lang), lang)
         except MicError as e:
             log.warning("microphone still unavailable: %s", e)
             time.sleep(2)

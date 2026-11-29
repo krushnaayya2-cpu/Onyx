@@ -39,6 +39,7 @@ class Orb:
         self.state = state
         self.on_quit = on_quit
         self.on_stop = on_stop
+        self.on_settings = None
         self.size = config.ORB_SIZE
         self.root = tk.Tk()
         self.root.title("Onyx")
@@ -64,6 +65,7 @@ class Orb:
         self.menu.add_command(label="Pause", command=self.toggle_pause)
         self.menu.add_command(label=f"Stop everything ({config.KILL_HOTKEY.title()})",
                               command=lambda: self.on_stop and self.on_stop())
+        self.menu.add_command(label="Settings…", command=lambda: self.on_settings and self.on_settings())
         self.menu.add_separator()
         self.menu.add_command(label="Quit Onyx", command=self.quit)
         self.canvas.bind("<ButtonPress-1>", self._drag_start)

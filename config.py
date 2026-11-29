@@ -251,6 +251,9 @@ AI_BASE_URLS: dict[str, str] = {}  # provider -> base URL override (tests, proxi
 # Tasks that took several steps are saved in data/skills/*.json and replayed next time.
 SKILLS = _env("SKILLS", True)
 
+# --- Desktop (Phase 9) ---------------------------------------------------------------
+TRAY = _env("TRAY", True)  # system tray icon (Windows)
+
 # --- Orb ---------------------------------------------------------------------
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan

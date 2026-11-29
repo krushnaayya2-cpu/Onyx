@@ -61,6 +61,16 @@ _P = {
     "browser_open": {"en": "Opening {x}.", "hi": "{x} खोल रही हूँ।", "mr": "{x} उघडते."},
     "browser_search": {"en": "Searching for {x}.", "hi": "{x} ढूँढ रही हूँ।", "mr": "{x} शोधते."},
     "browser_fill": {"en": "Filling in the form.", "hi": "फ़ॉर्म भर रही हूँ।", "mr": "फॉर्म भरते."},
+    "speech_model_failed": {
+        "en": "I couldn't load my speech model, so I can't hear you right now. Please type your commands. "
+              "The first start needs internet to download it.",
+        "hi": "मेरा स्पीच मॉडल लोड नहीं हो पाया, इसलिए अभी मैं सुन नहीं सकती। कृपया टाइप कीजिए। पहली बार इसे डाउनलोड करने के लिए इंटरनेट चाहिए।",
+        "mr": "माझं स्पीच मॉडेल लोड झालं नाही, म्हणून आत्ता मी ऐकू शकत नाही. कृपया टाइप करा. पहिल्यांदा ते डाउनलोड करायला इंटरनेट लागतं.",
+    },
+    "mic_lost": {"en": "The microphone was disconnected. I'll keep trying.",
+                 "hi": "माइक्रोफ़ोन डिस्कनेक्ट हो गया। मैं कोशिश करती रहूँगी।",
+                 "mr": "मायक्रोफोन डिस्कनेक्ट झाला. मी प्रयत्न करत राहीन."},
+    "mic_back": {"en": "The microphone is back.", "hi": "माइक्रोफ़ोन वापस आ गया।", "mr": "मायक्रोफोन परत आला."},
     "ready": {"en": "Onyx is ready.", "hi": "ओनिक्स तैयार है।", "mr": "ओनिक्स तयार आहे."},
 }
 

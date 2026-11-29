@@ -17,6 +17,12 @@ def tmp_data(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "onyx.db")
     monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs")
+    # Settings are cached in memory and written into config: start every test from the defaults.
+    import settings
+    for name in ("VOICES", "TTS_RATE", "BARGE_IN", "CHIME", "AI_MONTHLY_BUDGET_USD", "WAKE_FUZZY", "DEFAULT_LANG"):
+        monkeypatch.setattr(config, name, getattr(config, name))
+    monkeypatch.setattr(settings, "_values", {})
+    monkeypatch.setattr(settings, "listeners", [])
     return tmp_path
 
 

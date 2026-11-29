@@ -113,6 +113,8 @@ def main() -> int:
     ap.add_argument("--export-memory", nargs="?", const="", metavar="FILE",
                     help="save everything Onyx remembers to a JSON file and exit")
     ap.add_argument("--wipe-memory", action="store_true", help="erase all memory (asks first; keeps a backup)")
+    ap.add_argument("--background", action="store_true",
+                    help="started with Windows: no console, controlled from the tray icon and by voice")
     args = ap.parse_args()
 
     utf8_console()
@@ -135,6 +137,11 @@ def main() -> int:
             return 1
         print(f"  Erased. Backup kept at {backup.wipe()}")
         return 0
+
+    import settings
+    settings.load()  # your saved choices (voice, reply language, ...) override config.py
+    if args.background:
+        config.TEXT_INPUT = False
 
     from assistant import Assistant
     from brain import Brain, BrainError
@@ -170,6 +177,7 @@ def main() -> int:
             except Exception as e:
                 log.exception("speech model failed to load")
                 print(f"  ! speech recognition unavailable: {e}")
+                speaker.say(phrases.say("speech_model_failed", config.DEFAULT_LANG), config.DEFAULT_LANG)
                 mic.stop()
         elif mic is not None:
             speaker.say(phrases.say("no_mic", config.DEFAULT_LANG), config.DEFAULT_LANG)
@@ -221,11 +229,30 @@ def main() -> int:
         except Exception as e:  # no display / tkinter missing
             log.warning("orb unavailable: %s", e)
             print(f"  (orb unavailable: {e})")
+
+    def open_settings():
+        """The settings window lives on the orb's Tk thread."""
+        if orb is None:
+            log.info("settings window needs the circle (started with --no-orb)")
+            return
+        from desktop.settings_window import open_window
+        orb.root.after(0, lambda: open_window(orb.root))
+
+    import tools.preferences
+    tools.preferences.ui_hook = open_settings if orb else None
+    if orb:
+        orb.on_settings = open_settings
+    from desktop.tray import Tray, TrayActions
+    tray = Tray(TrayActions(state, on_stop=lambda: kill.trigger("tray"), on_settings=open_settings,
+                            on_quit=state.quit))
+    if tray.start():
+        print("  Onyx is in the system tray (right-click it for pause, settings, logs, quit).")
     if orb:
         orb.run()
     else:
         state.stop_event.wait()
     hotkey.stop()
+    tray.stop()
     if mic:
         mic.stop()
     print("  Bye.")

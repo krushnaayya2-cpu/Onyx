@@ -38,3 +38,10 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Test
         run: python -m pytest -v --durations=10
+      - name: Installer (setup.ps1, without Ollama/models/voices/shortcuts)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./setup.ps1 -NoOllama -NoModels -NoVoices -NoShortcuts
+          if (-not (Test-Path .venv\Scripts\python.exe)) { throw "no .venv" }
+          .venv\Scripts\python.exe -c "import main, assistant, desktop.tray; print('Onyx imports fine from the installed .venv')"

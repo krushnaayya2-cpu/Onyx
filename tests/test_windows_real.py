@@ -172,3 +172,47 @@ def test_windows_builtin_voice_works_offline():
     from voice.offline_tts import SapiSynth
     pcm, sr = SapiSynth().synthesize("Hello, this is Onyx speaking offline.", "en")
     assert sr == 22050 and len(pcm) / sr > 0.5 and abs(pcm).max() > 100
+
+
+def test_start_with_windows_registry(monkeypatch):
+    from desktop import autostart
+    monkeypatch.setattr(autostart, "NAME", "OnyxTest")  # don't touch a real Onyx entry
+    autostart.disable()
+    assert not autostart.is_enabled()
+    autostart.enable()
+    try:
+        assert autostart.is_enabled()
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, autostart.RUN_KEY) as k:
+            value, _ = winreg.QueryValueEx(k, "OnyxTest")
+        assert value.endswith('main.py" --background')
+    finally:
+        autostart.disable()
+    assert not autostart.is_enabled()
+
+
+def test_settings_window_opens_and_saves():
+    import tkinter as tk
+
+    import settings
+    from desktop import settings_window
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        win = settings_window.open_window(root)
+        root.update()
+        win.save()
+        root.update()
+        assert settings.get("voice") == "female"  # saved without changes
+    finally:
+        root.destroy()
+
+
+def test_tray_icon_starts_and_stops():
+    from desktop.tray import Tray, TrayActions
+    from state import State
+    t = Tray(TrayActions(State(), lambda: None, lambda: None, lambda: None))
+    assert t.start()
+    time.sleep(1.0)
+    t.refresh()
+    t.stop()

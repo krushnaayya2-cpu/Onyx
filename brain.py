@@ -259,6 +259,10 @@ class Brain:
                        f"(reply in {lang_hint})")
         else:
             content = f"{user_text}\n(detected language: {lang_hint})"
+            import settings
+            forced = settings.reply_language()
+            if forced:
+                content += f"\n(the user asked you to always reply in {forced})"
         messages = [{"role": "system", "content": system_prompt()}]
         messages += self.history[-2 * config.HISTORY_TURNS:]
         # Date/time and relevant memories go in the user message, not the system prompt,
