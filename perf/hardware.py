@@ -17,6 +17,7 @@ from typing import Optional
 import config
 
 log = logging.getLogger("onyx.perf")
+applied: set[str] = set()  # settings this module filled in (so a CPU fallback may change them again)
 
 
 @dataclass
@@ -80,8 +81,10 @@ def plan(hw: Hardware) -> dict:
     """The settings for this PC (only applied where config says "auto")."""
     gpu = hw.vram_gb >= 2
     return {
-        # Big Whisper only with plenty of GPU memory; a 4-6 GB laptop GPU is better left to the brain.
+        # Big Whisper only with plenty of GPU memory. On a 4-6 GB laptop GPU the brain (about 2.5 GB) must
+        # fit entirely in the GPU, so Whisper stays small and in 8-bit (about 0.5 GB).
         "WHISPER_MODEL": "large-v3-turbo" if hw.vram_gb >= 8 else "small",
+        "WHISPER_COMPUTE": "float16" if hw.vram_gb >= 8 else ("int8_float16" if gpu else "int8"),
         "WHISPER_THREADS": max(2, min(8, hw.cores)),
         # On CPU, check for "Onyx" with the tiny model first; the full model runs only after a hit.
         "WAKE_GATE_MODEL": "" if gpu else "tiny",
@@ -96,6 +99,7 @@ def apply(hw: Optional[Hardware] = None) -> Hardware:
     for key, value in plan(hw).items():
         if getattr(config, key, None) == "auto":
             setattr(config, key, value)
+            applied.add(key)
     log.info("hardware: %s", hw.describe())
     return hw
 
@@ -117,10 +121,20 @@ def advice(hw: Hardware) -> list[str]:
     tips = []
     if hw.ram_gb <= 8.5 and config.OLLAMA_MODEL not in ("qwen2.5:1.5b", "qwen2.5:3b"):
         tips.append(f"{hw.ram_gb:.0f} GB RAM: {config.OLLAMA_MODEL} may be slow; qwen2.5:3b fits better")
-    if hw.ram_gb >= 15 and config.OLLAMA_MODEL == "qwen2.5:3b":
-        tips.append(f"{hw.ram_gb:.0f} GB RAM: a smarter brain fits: setup.ps1 -Model qwen2.5:7b")
-    if hw.vram_gb and hw.vram_gb < 8:
-        tips.append("laptop GPU: Whisper 'small' leaves the GPU memory to the brain (good)")
+    big = config.OLLAMA_MODEL not in ("qwen2.5:1.5b", "qwen2.5:3b")
+    if hw.vram_gb >= 7 and not big:
+        tips.append(f"{hw.vram_gb:.0f} GB GPU: a smarter brain fits on it: setup.ps1 -Model qwen2.5:7b")
+    elif 2 <= hw.vram_gb < 7 and big:
+        tips.append(f"{config.OLLAMA_MODEL} doesn't fit in {hw.vram_gb:.0f} GB of GPU memory and runs mostly on "
+                    "the CPU; qwen2.5:3b fits entirely and answers several times faster")
+    elif hw.vram_gb < 2 and hw.ram_gb >= 15 and not big:
+        tips.append(f"{hw.ram_gb:.0f} GB RAM: qwen2.5:7b is smarter but about half as fast on a CPU "
+                    "(setup.ps1 -Model qwen2.5:7b)")
+    if 2 <= hw.vram_gb < 8:
+        tips.append(f"{hw.vram_gb:.0f} GB GPU: the brain gets the GPU, Whisper 'small' runs beside it in 8-bit")
+        if sys.platform == "win32" and os.environ.get("OLLAMA_FLASH_ATTENTION") != "1":
+            tips.append("run setup.ps1 again (or set OLLAMA_FLASH_ATTENTION=1 and OLLAMA_KV_CACHE_TYPE=q8_0, "
+                        "then restart Ollama) so the brain uses less GPU memory")
     if sys.platform == "win32" and hw.on_battery:
         tips.append("on battery: Windows 'Best performance' power mode makes replies faster")
     return tips

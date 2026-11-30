@@ -134,11 +134,20 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 Onyx looks at your PC when it starts and tunes itself. `Onyx.cmd check` shows what it found
 (`[info] this PC: ...`) and any tips (`[tip] ...`).
 
-| What | Low (≤8 GB RAM or ≤2 cores) | Mid | High (NVIDIA ≥8 GB VRAM) |
-|---|---|---|---|
-| Speech model | whisper small, int8, CPU | whisper small, int8, CPU | large-v3-turbo on the GPU |
-| Wake check | tiny model listens for "Onyx" first | tiny model first | not needed |
-| Orb frame rate (idle / busy) | 8 / 20 fps | 12 / 30 fps | 12 / 30 fps |
+| What | Low (≤8 GB RAM or ≤2 cores) | Mid, no NVIDIA GPU | Laptop GPU (4–7 GB) | NVIDIA ≥8 GB |
+|---|---|---|---|---|
+| Brain (qwen2.5:3b) | CPU | CPU | entirely on the GPU | GPU (7b fits too) |
+| Speech model | whisper small, int8, CPU | whisper small, int8, CPU | whisper small, 8-bit, GPU | large-v3-turbo, GPU |
+| Wake check | tiny model listens for "Onyx" first | tiny model first | not needed | not needed |
+| Orb frame rate (idle / busy) | 8 / 20 fps | 12 / 30 fps | 12 / 30 fps | 12 / 30 fps |
+
+**Example: 16 GB RAM, i7-12700H, RTX 3050 Ti Laptop (4 GB).** The brain (about 2.5 GB) and Whisper
+small in 8-bit (about 0.5 GB) both fit in the GPU, so replies come from the GPU at full speed. Keep
+`qwen2.5:3b`: `qwen2.5:7b` (4.7 GB) doesn't fit in 4 GB and would run mostly on the CPU, several times
+slower. `setup.ps1` also turns on Ollama's flash attention and 8-bit context cache
+(`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`), which leaves more GPU memory free. If the GPU still
+runs out of memory (say, while the screen-reading model is loaded), Whisper moves to the CPU with the tiny wake
+check instead of failing. Plug in the charger for the best speed, because the GPU slows down on battery.
 
 The same rules apply on every machine:
 

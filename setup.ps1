@@ -52,6 +52,20 @@ if ($NoOllama) { Warn "skipped" } else {
         $env:Path += ";$env:LOCALAPPDATA\Programs\Ollama"
     }
     if (Get-Command ollama -ErrorAction SilentlyContinue) { Ok "Ollama installed" } else { Warn "Ollama not found: install it from ollama.com" }
+    # A laptop GPU with 4-6 GB: let the brain use less GPU memory so it stays entirely on the GPU.
+    $vram = 0
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        $mem = (nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+        if ($mem) { $vram = [int]$mem / 1024 }
+    }
+    if ($vram -gt 0 -and $vram -lt 8) {
+        foreach ($kv in @(@("OLLAMA_FLASH_ATTENTION", "1"), @("OLLAMA_KV_CACHE_TYPE", "q8_0"))) {
+            if (-not [Environment]::GetEnvironmentVariable($kv[0], "User")) {
+                [Environment]::SetEnvironmentVariable($kv[0], $kv[1], "User")
+            }
+        }
+        Ok ("{0:N0} GB GPU: Ollama set to use less GPU memory (restart Ollama from the tray once)" -f $vram)
+    }
 }
 
 Step "4/7 AI models"

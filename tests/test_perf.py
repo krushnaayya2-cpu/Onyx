@@ -16,7 +16,7 @@ from perf.hardware import Hardware
 @pytest.mark.parametrize("hw,tier,whisper,gate,fps_idle", [
     (Hardware(8, 4), "low", "small", "tiny", 8),  # 8 GB laptop
     (Hardware(16, 4), "mid", "small", "tiny", 12),  # 16 GB, 4 cores, no NVIDIA
-    (Hardware(16, 8, "RTX 4050 Laptop GPU", 6), "mid", "small", "", 12),  # small laptop GPU: leave it to the brain
+    (Hardware(16, 8, "RTX 4050 Laptop GPU", 6), "mid", "small", "", 12),  # (8-bit; see the 3050 Ti test)  # small laptop GPU: leave it to the brain
     (Hardware(32, 8, "RTX 4080", 12), "high", "large-v3-turbo", "", 12),
 ])
 def test_settings_fit_the_hardware(monkeypatch, hw, tier, whisper, gate, fps_idle):
@@ -43,7 +43,8 @@ def test_detects_this_machine():
 
 def test_advice(monkeypatch):
     monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
-    assert any("qwen2.5:7b" in t for t in hardware.advice(Hardware(16, 8)))
+    assert any("qwen2.5:7b" in t for t in hardware.advice(Hardware(16, 8)))  # CPU only: smarter but slower
+    assert any("qwen2.5:7b" in t for t in hardware.advice(Hardware(32, 8, "RTX 4070", 8)))
     assert not any("7b" in t for t in hardware.advice(Hardware(8, 4)))
 
 
@@ -211,3 +212,83 @@ def test_summary_waits_until_you_are_quiet(ollama, monkeypatch):
         time.sleep(0.05)
     time.sleep(0.3)
     assert len(calls) == 1 and conversation.summary() == "summary"  # once, after the quiet
+
+
+# --- your laptop: 16 GB RAM, i7-12700H (14 cores), RTX 3050 Ti Laptop (4 GB) -------------------------
+LAPTOP = Hardware(15.7, 14, "NVIDIA GeForce RTX 3050 Ti Laptop GPU", 4.0)
+
+
+def test_rtx_3050_ti_laptop_plan(monkeypatch):
+    for k in ("WHISPER_MODEL", "WHISPER_COMPUTE", "WHISPER_THREADS", "WAKE_GATE_MODEL", "ORB_FPS_IDLE"):
+        monkeypatch.setattr(config, k, "auto")
+    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
+    hardware.apply(LAPTOP)
+    assert LAPTOP.tier == "mid"
+    # the brain keeps the GPU; Whisper small in 8-bit beside it; no wake check needed on a GPU
+    assert (config.WHISPER_MODEL, config.WHISPER_COMPUTE, config.WAKE_GATE_MODEL) == ("small", "int8_float16", "")
+    assert config.WHISPER_THREADS == 8
+    tips = " ".join(hardware.advice(LAPTOP))
+    assert "7b" not in tips  # 7b doesn't fit in 4 GB: it would run mostly on the CPU
+    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:7b")
+    assert "qwen2.5:3b fits entirely" in " ".join(hardware.advice(LAPTOP))
+
+
+class _FakeWhisper:
+    made = []
+
+    def __init__(self, name, device="cpu", compute_type="int8", **_):
+        self.name, self.device = name, device
+        _FakeWhisper.made.append((name, device, compute_type))
+
+    def transcribe(self, audio, **_):
+        if self.device == "cuda" and len(audio) > 16000:
+            raise RuntimeError("CUDA failed with error out of memory")
+        info = type("I", (), {"language": "en", "language_probability": 1.0, "all_language_probs": []})()
+        return iter([type("S", (), {"text": f"open notepad ({self.name}/{self.device})"})()]), info
+
+
+def test_gpu_out_of_memory_falls_back_to_cpu_with_wake_check(monkeypatch):
+    import sys
+    import types
+    from voice import stt
+    for k in ("WHISPER_MODEL", "WHISPER_COMPUTE", "WAKE_GATE_MODEL"):
+        monkeypatch.setattr(config, k, "auto")
+    monkeypatch.setattr(hardware, "applied", set())
+    hardware.apply(LAPTOP)
+    _FakeWhisper.made = []
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=_FakeWhisper))
+    monkeypatch.setattr(stt, "pick_device", lambda: ("cuda", config.WHISPER_COMPUTE))
+    monkeypatch.setattr(stt, "build_hint", lambda: "Onyx")
+    t = stt.Transcriber()
+    t.load()
+    assert t.device == "cuda" and t.gate is None
+    assert _FakeWhisper.made == [("small", "cuda", "int8_float16")]
+    # e.g. the screen-reading model filled the GPU: the next command still works, on the CPU
+    r = t.transcribe(np.zeros(16000 * 2, dtype=np.float32))
+    assert "small/cpu" in r.text and t.device == "cpu"
+    assert t.gate is not None and t.gate.name == "tiny"  # background talk is cheap again
+
+
+def test_broken_cuda_at_start_uses_cpu_small_not_turbo(monkeypatch):
+    import sys
+    import types
+    from voice import stt
+
+    class NoCuda(_FakeWhisper):
+        def __init__(self, name, device="cpu", **kw):
+            if device == "cuda":
+                raise RuntimeError("Library cublas64_12.dll is not found")
+            super().__init__(name, device, **kw)
+
+    for k in ("WHISPER_MODEL", "WHISPER_COMPUTE", "WAKE_GATE_MODEL"):
+        monkeypatch.setattr(config, k, "auto")
+    monkeypatch.setattr(hardware, "applied", set())
+    hardware.apply(Hardware(32, 8, "RTX 4080", 12))  # plan says turbo on the GPU
+    _FakeWhisper.made = []
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=NoCuda))
+    monkeypatch.setattr(stt, "pick_device", lambda: ("cuda", "float16"))
+    monkeypatch.setattr(stt, "build_hint", lambda: "Onyx")
+    t = stt.Transcriber()
+    t.load()
+    assert t.device == "cpu" and ("small", "cpu", "int8") in _FakeWhisper.made
+    assert t.gate.name == "tiny"

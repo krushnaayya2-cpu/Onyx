@@ -30,7 +30,7 @@ def pick_device() -> tuple[str, str]:
             device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
         except Exception:
             device = "cpu"
-    if compute == "auto":
+    if compute == "auto" or (device == "cpu" and "float16" in compute):
         compute = "float16" if device == "cuda" else "int8"
     return device, compute
 
@@ -56,6 +56,29 @@ def model_name(device: str) -> str:
     if config.WHISPER_MODEL != "auto":
         return config.WHISPER_MODEL
     return "large-v3-turbo" if device == "cuda" else "small"
+
+
+def _applied(key: str) -> bool:
+    try:
+        from perf import hardware
+        return key in hardware.applied
+    except Exception:
+        return False
+
+
+def cpu_model_name() -> str:
+    """The model to use on the CPU: "small" unless you chose one yourself (turbo is too slow on a CPU)."""
+    return "small" if config.WHISPER_MODEL == "auto" or _applied("WHISPER_MODEL") else config.WHISPER_MODEL
+
+
+def cpu_gate_name() -> str:
+    """On the CPU the tiny wake check pays off, even if the GPU plan had switched it off."""
+    return "tiny" if _applied("WAKE_GATE_MODEL") else gate_model_name("cpu")
+
+
+def _gpu_trouble(e: Exception) -> bool:
+    msg = str(e).lower()
+    return any(w in msg for w in ("out of memory", "cuda", "cublas", "cudnn"))
 
 
 def _threads() -> int:
@@ -106,27 +129,54 @@ class Transcriber:
         try:
             self.model = WhisperModel(model_name(device), device=device, compute_type=compute,
                                       cpu_threads=_threads())
+            self.device = device
+            # Warm-up pass so the first real command isn't slow (and a GPU short of memory shows up now).
+            self._run(np.zeros(config.SAMPLE_RATE // 2, dtype=np.float32), "en")
         except Exception as e:
             if device == "cpu":
                 raise
-            # A GPU without the right CUDA/cuDNN DLLs is common on Windows.
-            log.warning("GPU load failed (%s); using CPU", e)
+            # A GPU without the right CUDA/cuDNN DLLs is common on Windows, and a 4 GB one can be full.
+            log.warning("Whisper on the GPU failed (%s); using the CPU", e)
+            self._use_cpu()
             device, compute = "cpu", "int8"
-            self.model = WhisperModel(model_name("cpu"), device=device, compute_type=compute,
-                                      cpu_threads=_threads())
-        self.device = device
-        gate = gate_model_name(device)
-        if gate and gate != model_name(device):
+        self._load_gate()
+        log.info("whisper %s on %s/%s loaded in %.1fs", self.model_name, device, compute, time.monotonic() - t)
+
+    @property
+    def model_name(self) -> str:
+        return cpu_model_name() if self.device == "cpu" else model_name(self.device)
+
+    def _use_cpu(self) -> None:
+        from faster_whisper import WhisperModel
+        self.model = None
+        self.device = "cpu"
+        self.model = WhisperModel(cpu_model_name(), device="cpu", compute_type="int8", cpu_threads=_threads())
+        self._run(np.zeros(config.SAMPLE_RATE // 2, dtype=np.float32), "en")
+
+    def _load_gate(self) -> None:
+        from faster_whisper import WhisperModel
+        gate = cpu_gate_name() if self.device == "cpu" else gate_model_name(self.device)
+        if self.gate is None and gate and gate != self.model_name:
             try:
                 self.gate = WhisperModel(gate, device="cpu", compute_type="int8", cpu_threads=_threads())
                 log.info("wake check: whisper %s first, the full model only after 'Onyx'", gate)
             except Exception as e:
                 log.warning("wake check model unavailable (%s); every utterance uses the full model", e)
-        # Warm-up pass so the first real command isn't slow.
-        self._run(np.zeros(config.SAMPLE_RATE // 2, dtype=np.float32), "en")
-        log.info("whisper %s on %s/%s loaded in %.1fs", model_name(device), device, compute, time.monotonic() - t)
 
     def _run(self, audio: np.ndarray, language: str | None):
+        try:
+            return self._run_once(audio, language)
+        except Exception as e:
+            if self.device != "cuda" or not _gpu_trouble(e):
+                raise
+            # The GPU ran out of memory (e.g. the screen-reading model was loaded beside the brain):
+            # keep listening on the CPU instead of failing every command.
+            log.warning("Whisper GPU error (%s); switching to the CPU", e)
+            self._use_cpu()
+            self._load_gate()
+            return self._run_once(audio, language)
+
+    def _run_once(self, audio: np.ndarray, language: str | None):
         segments, info = self.model.transcribe(
             audio,
             language=language,
