@@ -489,9 +489,13 @@ class Assistant:
             self._summary_timer.cancel()
 
         def run():
-            if time.monotonic() - getattr(self, "_last_command", 0) >= config.SUMMARY_IDLE_SECONDS - 0.5 \
-                    and not self.busy.is_set():
-                conversation.maybe_summarize(self.brain.summarize, background=False)
+            try:
+                if self.busy.is_set():
+                    self._schedule_summary()  # a command is running; try again later
+                elif time.monotonic() - getattr(self, "_last_command", 0) >= config.SUMMARY_IDLE_SECONDS * 0.9:
+                    conversation.maybe_summarize(self.brain.summarize, background=False)
+            except Exception:
+                log.exception("conversation summary failed")
         self._summary_timer = threading.Timer(config.SUMMARY_IDLE_SECONDS, run)
         self._summary_timer.daemon = True
         self._summary_timer.start()

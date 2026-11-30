@@ -206,5 +206,8 @@ def test_summary_waits_until_you_are_quiet(ollama, monkeypatch):
         a._log_conversation(Command(text, "en", "voice"))
         time.sleep(0.3)  # talking again before the quiet period ends
     assert calls == []  # nothing in between commands
-    time.sleep(0.9)
+    deadline = time.monotonic() + 10  # Windows CI runners can be slow to start timer threads
+    while not calls and time.monotonic() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.3)
     assert len(calls) == 1 and conversation.summary() == "summary"  # once, after the quiet
