@@ -38,7 +38,7 @@ from voice.mic import MicError, Microphone
 from voice.tts import Speaker
 from voice.vad import Segmenter, calibrate_threshold
 from voice import language
-from voice.wake import match_wake
+from voice.wake import match_wake, might_be_wake
 
 log = logging.getLogger("onyx")
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
@@ -477,9 +477,24 @@ class Assistant:
             conversation.log_turn("user", cmd.text)
             if self._said:
                 conversation.log_turn("onyx", " ".join(self._said))
-            conversation.maybe_summarize(self.brain.summarize)
+            self._last_command = time.monotonic()
+            self._schedule_summary()
         except Exception:
             log.exception("conversation log failed")
+
+    def _schedule_summary(self) -> None:
+        """Update the conversation summary only once you've been quiet for a while: on a laptop
+        CPU it takes several seconds, and a command spoken meanwhile would wait behind it."""
+        if getattr(self, "_summary_timer", None) is not None:
+            self._summary_timer.cancel()
+
+        def run():
+            if time.monotonic() - getattr(self, "_last_command", 0) >= config.SUMMARY_IDLE_SECONDS - 0.5 \
+                    and not self.busy.is_set():
+                conversation.maybe_summarize(self.brain.summarize, background=False)
+        self._summary_timer = threading.Timer(config.SUMMARY_IDLE_SECONDS, run)
+        self._summary_timer.daemon = True
+        self._summary_timer.start()
 
     def announce(self, r) -> None:
         """Called by the reminder scheduler when something is due."""
@@ -595,6 +610,16 @@ class Assistant:
             if self.detector is not None and not awaiting:
                 continue  # openWakeWord mode: random speech is never transcribed
 
+            if not awaiting:
+                # Cheap first look: is this "Onyx ..." at all? (background talk stops here)
+                try:
+                    quick = self.stt.quick_text(utterance) if hasattr(self.stt, "quick_text") else None
+                except Exception:
+                    log.exception("wake check failed")
+                    quick = None
+                if quick is not None and not might_be_wake(quick):
+                    self.state.set_mode("idle")
+                    continue
             if awaiting:
                 self.state.set_mode("thinking")
             try:
@@ -648,6 +673,9 @@ class Assistant:
             if utterance is None:
                 continue
             try:
+                quick = self.stt.quick_text(utterance) if hasattr(self.stt, "quick_text") else None
+                if quick is not None and not might_be_wake(quick):
+                    continue  # not "Onyx ...": Onyx's own voice or other talk
                 text = self.stt.transcribe(utterance).text
             except Exception:
                 log.exception("transcription failed (barge-in)")

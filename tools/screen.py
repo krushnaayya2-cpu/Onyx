@@ -45,8 +45,8 @@ def ask_vision(prompt: str, png: bytes, json_mode: bool = False) -> str:
         "model": config.VISION_MODEL,
         "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(png).decode()]}],
         "stream": False,
-        "keep_alive": config.OLLAMA_KEEP_ALIVE,
-        "options": {"temperature": 0.1},
+        "keep_alive": config.VISION_KEEP_ALIVE,  # big model: let it go soon after use
+        "options": {"temperature": 0.1, "num_ctx": 4096},
     }
     if json_mode:
         body["format"] = "json"

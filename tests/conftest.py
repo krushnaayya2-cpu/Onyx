@@ -19,7 +19,8 @@ def tmp_data(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs")
     # Settings are cached in memory and written into config: start every test from the defaults.
     import settings
-    for name in ("VOICES", "TTS_RATE", "BARGE_IN", "CHIME", "AI_MONTHLY_BUDGET_USD", "WAKE_FUZZY", "DEFAULT_LANG"):
+    for name in ("VOICES", "TTS_RATE", "BARGE_IN", "CHIME", "AI_MONTHLY_BUDGET_USD", "WAKE_FUZZY", "DEFAULT_LANG",
+                 "WHISPER_MODEL", "WHISPER_THREADS", "WAKE_GATE_MODEL", "OLLAMA_NUM_CTX", "ORB_FPS", "ORB_FPS_IDLE"):
         monkeypatch.setattr(config, name, getattr(config, name))
     monkeypatch.setattr(settings, "_values", {})
     monkeypatch.setattr(settings, "listeners", [])

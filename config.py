@@ -55,6 +55,9 @@ OLLAMA_MODEL = _env("OLLAMA_MODEL", "qwen2.5:3b")
 OLLAMA_KEEP_ALIVE = _env("OLLAMA_KEEP_ALIVE", "30m")  # keep the model in RAM between commands
 OLLAMA_TIMEOUT = _env("OLLAMA_TIMEOUT", 60.0)
 OLLAMA_TEMPERATURE = 0.3
+# Context window for the brain. Must hold the instructions (~3k tokens) plus the
+# conversation; Ollama's own default can be smaller and silently cut the start off.
+OLLAMA_NUM_CTX = _env("OLLAMA_NUM_CTX", "auto")  # auto = 8192
 HISTORY_TURNS = 6  # past user/assistant pairs sent with each request
 
 # Answer "open notepad" style commands instantly without calling the model.
@@ -67,6 +70,10 @@ WHISPER_MODEL = _env("WHISPER_MODEL", "auto")  # auto = large-v3-turbo on a GPU,
 WHISPER_DEVICE = _env("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
 WHISPER_COMPUTE = _env("WHISPER_COMPUTE", "auto")  # auto | int8 | float16 | ...
 WHISPER_BEAM = 1  # 1 = greedy (fastest). 5 is slightly more accurate.
+WHISPER_THREADS = "auto"  # CPU threads for Whisper (auto = physical cores, up to 8)
+# On CPU, every bit of speech in the room is first checked for "Onyx" with this small
+# model; the full model only runs when it hears the wake word. "" = no check (GPU).
+WAKE_GATE_MODEL = _env("WAKE_GATE_MODEL", "auto")  # auto = "tiny" on CPU, off on a GPU
 LANGUAGES = ("en", "hi", "mr")  # anything else is re-transcribed as the closest of these
 # Names Whisper should expect; improves spelling of the wake word and apps.
 WHISPER_HINT = "Onyx, ओनिक्स. Notepad, Chrome, Calculator, नोटपैड, नोटपॅड."
@@ -157,6 +164,7 @@ BRIGHTNESS_STEP = 20
 # Screen understanding: a vision model in Ollama ("ollama pull qwen2.5vl:3b").
 VISION_MODEL = _env("VISION_MODEL", "qwen2.5vl:3b")
 VISION_MAX_SIDE = 1280  # screenshots are scaled down to this before the model sees them
+VISION_KEEP_ALIVE = "2m"  # the vision model is big: free its memory soon after use
 SCREEN_CLICK_CONFIRM = _env("SCREEN_CLICK_CONFIRM", True)  # ask before clicking by sight
 # Web (no login, no API key).
 WEB_SEARCH_URL = "https://html.duckduckgo.com/html/"
@@ -189,6 +197,7 @@ MEMORY_MIN_SCORE = 0.45  # 0..1 relevance needed
 TASK_MEMORY = True  # remember what Onyx did ("opened resume.pdf") for "what did I do yesterday?"
 SUMMARY_EVERY = 8  # conversation turns between summary updates
 SUMMARY_MAX_CHARS = 600
+SUMMARY_IDLE_SECONDS = 45.0  # write the summary only after this much quiet (keeps replies fast)
 REMINDER_MISSED_HOURS = 12  # reminders missed while the PC was off are announced if newer than this
 ALARM_REPEATS = 3  # an alarm rings this many times unless you say stop / "I'm up"
 ALARM_REPEAT_SECONDS = 60
@@ -258,7 +267,10 @@ TRAY = _env("TRAY", True)  # system tray icon (Windows)
 ORB_SIZE = 140  # window size in px (the circle itself is smaller)
 ORB_COLOR = (0, 229, 255)  # cyan
 ORB_MARGIN = (40, 80)  # px from the right / bottom edge of the screen
-ORB_FPS = 30
+ORB_FPS = "auto"  # frames per second while listening/thinking/speaking (auto: 30, or 20 on a small PC)
+ORB_FPS_IDLE = "auto"  # while just breathing (auto: 12, or 8); slower = less CPU and battery
+POWER_SAVER = _env("POWER_SAVER", True)  # unplugged and low battery: animate less
+POWER_SAVER_PERCENT = 30
 
 # --- Input -------------------------------------------------------------------
 TEXT_INPUT = _env("TEXT_INPUT", True)  # also accept typed commands in the terminal

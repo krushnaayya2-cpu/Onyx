@@ -30,12 +30,29 @@ class WakeMatch:
     command: str = ""  # what was said after the wake word (original script)
 
 
-def _is_wake(word: str, threshold: float = config.WAKE_FUZZY) -> bool:
+def _is_wake(word: str, threshold: float | None = None) -> bool:
+    threshold = config.WAKE_FUZZY if threshold is None else threshold
     w = normalize(word).replace(" ", "")
     if len(w) < 4:
         return w in _VARIANTS  # "one", "on", "oh" must never fuzzy-match
     # Must start with the same sound ("phonics" is not "onics"), then be close.
     return any(w == v or (w[0] == v[0] and similar(w, v) >= threshold) for v in _VARIANTS)
+
+
+def _gate_word(word: str) -> bool:
+    w = normalize(word).replace(" ", "")
+    # The tiny model often gets the first vowel wrong ("Annex", "Enix"): forgive that, nothing else.
+    return _is_wake(w) or (len(w) >= 4 and w[0] in "ae" and _is_wake("o" + w[1:]))
+
+
+def might_be_wake(text: str) -> bool:
+    """A forgiving check for the small gate model's text (the full model checks again strictly):
+    the wake word anywhere in the first four words, first-vowel slips allowed."""
+    words = tokens(text)[:4]
+    for i, w in enumerate(words):
+        if _gate_word(w) or (i + 1 < len(words) and len(normalize(w)) <= 2 and _gate_word(w + words[i + 1])):
+            return True
+    return False
 
 
 def match_wake(text: str) -> WakeMatch:
@@ -52,7 +69,7 @@ def match_wake(text: str) -> WakeMatch:
         if _is_wake(words[k]):
             return WakeMatch(True, " ".join(words[k + 1:]).strip())
         if (k + 1 < len(words) and len(normalize(words[k])) <= 2
-                and _is_wake(words[k] + words[k + 1], max(config.WAKE_FUZZY, 0.85))):
+                and _is_wake(words[k] + words[k + 1], max(config.WAKE_FUZZY, 0.85))):  # noqa: E501
             return WakeMatch(True, " ".join(words[k + 2:]).strip())
     return WakeMatch(False)
 

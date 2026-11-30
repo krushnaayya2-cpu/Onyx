@@ -333,7 +333,7 @@ def test_no_shell_execution_anywhere():
 
 def test_subprocess_only_in_reviewed_places():
     """Each subprocess call runs a fixed program, never text from the user or a model."""
-    allowed = {("system.py", "_netsh"), ("apps.py", "_launch")}
+    allowed = {("system.py", "_netsh"), ("apps.py", "_launch"), ("hardware.py", "_nvidia")}
     found = set()
     for p in _py_files():
         tree = ast.parse(p.read_text(encoding="utf-8"))

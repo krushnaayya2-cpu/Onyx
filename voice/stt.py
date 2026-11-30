@@ -50,10 +50,23 @@ def choose_language(detected: str, probs: list[tuple[str, float]] | None) -> str
 
 
 def model_name(device: str) -> str:
-    """WHISPER_MODEL, or for "auto": large-v3-turbo on a GPU (much better Hindi/Marathi), small on CPU."""
+    """WHISPER_MODEL, or for "auto": large-v3-turbo on a GPU (much better Hindi/Marathi), small on CPU.
+
+    (perf.hardware fills in "auto" from the actual GPU memory at start-up.)"""
     if config.WHISPER_MODEL != "auto":
         return config.WHISPER_MODEL
     return "large-v3-turbo" if device == "cuda" else "small"
+
+
+def _threads() -> int:
+    return config.WHISPER_THREADS if isinstance(config.WHISPER_THREADS, int) else 0
+
+
+def gate_model_name(device: str) -> str:
+    g = config.WAKE_GATE_MODEL
+    if g == "auto":
+        return "" if device == "cuda" else "tiny"
+    return g or ""
 
 
 def build_hint() -> str:
@@ -80,6 +93,9 @@ class Transcriber:
         self.device = "cpu"
         self.hint = config.WHISPER_HINT
         self._lock = threading.Lock()  # the voice loop and the barge-in listener share one model
+        self.gate = None  # small "is it Onyx?" model (CPU only)
+        self.gate_calls = 0
+        self.full_calls = 0
 
     def load(self) -> None:
         from faster_whisper import WhisperModel
@@ -88,15 +104,24 @@ class Transcriber:
         t = time.monotonic()
         self.hint = build_hint()
         try:
-            self.model = WhisperModel(model_name(device), device=device, compute_type=compute)
+            self.model = WhisperModel(model_name(device), device=device, compute_type=compute,
+                                      cpu_threads=_threads())
         except Exception as e:
             if device == "cpu":
                 raise
             # A GPU without the right CUDA/cuDNN DLLs is common on Windows.
             log.warning("GPU load failed (%s); using CPU", e)
             device, compute = "cpu", "int8"
-            self.model = WhisperModel(model_name("cpu"), device=device, compute_type=compute)
+            self.model = WhisperModel(model_name("cpu"), device=device, compute_type=compute,
+                                      cpu_threads=_threads())
         self.device = device
+        gate = gate_model_name(device)
+        if gate and gate != model_name(device):
+            try:
+                self.gate = WhisperModel(gate, device="cpu", compute_type="int8", cpu_threads=_threads())
+                log.info("wake check: whisper %s first, the full model only after 'Onyx'", gate)
+            except Exception as e:
+                log.warning("wake check model unavailable (%s); every utterance uses the full model", e)
         # Warm-up pass so the first real command isn't slow.
         self._run(np.zeros(config.SAMPLE_RATE // 2, dtype=np.float32), "en")
         log.info("whisper %s on %s/%s loaded in %.1fs", model_name(device), device, compute, time.monotonic() - t)
@@ -118,7 +143,23 @@ class Transcriber:
         if self.model is None:
             raise RuntimeError("Transcriber.load() was not called")
         with self._lock:
+            self.full_calls += 1
             return self._transcribe(audio, language)
+
+    def quick_text(self, audio: np.ndarray) -> str | None:
+        """What the small wake-check model hears in the first seconds, or None if there's no gate.
+
+        Background talk (TV, people) is dropped here, so the big model only runs for "Onyx ...".
+        """
+        if self.gate is None:
+            return None
+        clip = audio[: config.SAMPLE_RATE * 3]  # the wake word comes first
+        with self._lock:
+            self.gate_calls += 1
+            segments, _info = self.gate.transcribe(clip, beam_size=1, vad_filter=True,
+                                                   condition_on_previous_text=False, without_timestamps=True,
+                                                   initial_prompt="Onyx, ओनिक्स.")
+            return " ".join(s.text.strip() for s in segments).strip()
 
     def _transcribe(self, audio: np.ndarray, language: str | None) -> Transcript:
         t = time.monotonic()

@@ -100,6 +100,12 @@ User: how are you?
 """
 
 
+def ollama_options(**extra) -> dict:
+    """Options for every request: a context window big enough for the instructions."""
+    ctx = config.OLLAMA_NUM_CTX if isinstance(config.OLLAMA_NUM_CTX, int) else 8192
+    return {"temperature": config.OLLAMA_TEMPERATURE, "num_ctx": ctx, **extra}
+
+
 def system_prompt() -> str:
     return SYSTEM_PROMPT.format(tools=describe_tools(), apps=", ".join(config.APPS))
 
@@ -221,11 +227,13 @@ class Brain:
             raise BrainError(f"model {self.model} is not installed; run: ollama pull {self.model}", "no_model")
 
     def warm_up(self) -> None:
-        """Load the model into RAM now so the first command is fast."""
+        """Load the model AND process the (long, unchanging) instructions now, so Ollama
+        has them cached and the first spoken command doesn't wait for them."""
         try:
-            requests.post(f"{self.url}/api/generate",
-                          json={"model": self.model, "prompt": "", "keep_alive": config.OLLAMA_KEEP_ALIVE},
-                          timeout=config.OLLAMA_TIMEOUT)
+            requests.post(f"{self.url}/api/chat", json={
+                "model": self.model, "stream": False, "keep_alive": config.OLLAMA_KEEP_ALIVE,
+                "messages": [{"role": "system", "content": system_prompt()}, {"role": "user", "content": "hi"}],
+                "options": {**ollama_options(), "num_predict": 1}}, timeout=max(config.OLLAMA_TIMEOUT, 180))
         except requests.RequestException as e:
             log.warning("warm-up failed: %s", e)
 
@@ -238,7 +246,7 @@ class Brain:
         try:
             r = requests.post(f"{self.url}/api/chat", json={
                 "model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
-                "keep_alive": config.OLLAMA_KEEP_ALIVE, "options": {"temperature": 0.2}},
+                "keep_alive": config.OLLAMA_KEEP_ALIVE, "options": ollama_options(temperature=0.2)},
                 timeout=config.OLLAMA_TIMEOUT)
             r.raise_for_status()
             return r.json().get("message", {}).get("content", "").strip() or None
@@ -275,7 +283,7 @@ class Brain:
             "stream": True,
             "format": "json",
             "keep_alive": config.OLLAMA_KEEP_ALIVE,
-            "options": {"temperature": config.OLLAMA_TEMPERATURE},
+            "options": ollama_options(),
         }
         parser = StreamParser()
         try:

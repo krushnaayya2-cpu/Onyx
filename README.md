@@ -129,6 +129,36 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
 
+## Laptop performance
+
+Onyx looks at your PC when it starts and tunes itself. `Onyx.cmd check` shows what it found
+(`[info] this PC: ...`) and any tips (`[tip] ...`).
+
+| What | Low (≤8 GB RAM or ≤2 cores) | Mid | High (NVIDIA ≥8 GB VRAM) |
+|---|---|---|---|
+| Speech model | whisper small, int8, CPU | whisper small, int8, CPU | large-v3-turbo on the GPU |
+| Wake check | tiny model listens for "Onyx" first | tiny model first | not needed |
+| Orb frame rate (idle / busy) | 8 / 20 fps | 12 / 30 fps | 12 / 30 fps |
+
+The same rules apply on every machine:
+
+- **Two-step wake check.** Background talk, TV and video calls go only through the tiny Whisper model
+  (about 1/6 of the work). The full model runs only when it might have heard "Onyx".
+- **The context size is set explicitly** (`OLLAMA_NUM_CTX`, 8192), so the instructions are never cut off.
+- **The instructions are pre-loaded at start-up**, so your first command doesn't wait for them.
+- **The screen-reading (vision) model frees its memory** 2 minutes after use (`VISION_KEEP_ALIVE`).
+- **The conversation summary is written only after 45 s of quiet** (`SUMMARY_IDLE_SECONDS`),
+  so it never delays a reply.
+- **On battery at or below 30%** (`POWER_SAVER`, `POWER_SAVER_PERCENT`), the orb runs at half
+  speed.
+
+Every value is `"auto"` in `config.py` (or `.env`). Set a value yourself and Onyx keeps it,
+for example `WAKE_GATE_MODEL=` (empty) to turn off the wake check, or `OLLAMA_NUM_CTX=4096` on 8 GB of RAM.
+
+**If Onyx feels slow:** close Chrome tabs; keep `qwen2.5:3b` on 8 GB of RAM (`qwen2.5:7b` needs
+16 GB); plug in the charger (Windows slows the CPU on battery); run `ollama ps` to check that only one
+model is loaded.
+
 ## Settings, tray and start-up (Phase 9)
 
 Your choices are saved in `data/settings.json` and override `config.py`. There are three ways to change them:

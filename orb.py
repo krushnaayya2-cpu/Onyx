@@ -76,7 +76,10 @@ class Orb:
         self._drag_off = (0, 0)
         self._smooth = 0.0
         self._t0 = time.monotonic()
-        self._interval = int(1000 / config.ORB_FPS)
+        self._fps = config.ORB_FPS if isinstance(config.ORB_FPS, int) else 30
+        self._fps_idle = config.ORB_FPS_IDLE if isinstance(config.ORB_FPS_IDLE, int) else 12
+        self._power_check = 0.0
+        self._saving = False
 
     # --- interaction ----------------------------------------------------------
     def _drag_start(self, e):
@@ -168,7 +171,22 @@ class Orb:
             self.draw(self.state.mode, self.state.level, time.monotonic() - self._t0, self.state.paused)
         except Exception:
             log.exception("orb draw failed")
-        self.root.after(self._interval, self._tick)
+        self.root.after(self._interval(), self._tick)
+
+    def _interval(self) -> int:
+        """Slow breathing needs few frames; busy states get smooth motion. On low battery, half."""
+        now = time.monotonic()
+        if now - self._power_check > 60:
+            self._power_check = now
+            try:
+                from perf.hardware import saving_power
+                self._saving = saving_power()
+            except Exception:
+                self._saving = False
+        fps = self._fps_idle if self.state.mode == "idle" or self.state.paused else self._fps
+        if self._saving:
+            fps = max(5, fps // 2)
+        return int(1000 / fps)
 
     def run(self) -> None:
         self.root.after(0, self._tick)

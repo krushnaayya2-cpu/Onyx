@@ -74,6 +74,11 @@ def utf8_console() -> None:
 
 def check() -> int:
     """Report what works and what doesn't."""
+    from perf import hardware
+    hw = hardware.apply()
+    print(f"[info] this PC: {hw.describe()}")
+    for tip in hardware.advice(hw):
+        print(f"[tip]  {tip}")
     from brain import Brain, BrainError
     from voice.mic import MicError, Microphone
     from voice.stt import pick_device
@@ -142,6 +147,9 @@ def main() -> int:
 
     import settings
     settings.load()  # your saved choices (voice, reply language, ...) override config.py
+    from perf import hardware
+    hw = hardware.apply()  # fit "auto" settings to this PC (RAM, cores, GPU, battery)
+    log.info("profile: %s", hw.describe())
     if args.background:
         config.TEXT_INPUT = False
 

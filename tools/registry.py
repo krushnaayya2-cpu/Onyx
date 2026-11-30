@@ -71,8 +71,16 @@ def describe_tools() -> str:
             lines.append(f"[{area}]")
         params = ", ".join(p if p in t.required else f"{p}?" for p in t.params)
         tag = " (info)" if t.info else ""
-        lines.append(f"- {t.name}({params}){tag}: {t.doc}")
+        lines.append(f"- {t.name}({params}){tag}: {_short_doc(t.doc)}")
     return "\n".join(lines)
+
+
+def _short_doc(doc: str, limit: int = 80) -> str:
+    """First sentence, trimmed: the model needs what a tool is for, not every detail.
+    (A shorter prompt is processed faster on a laptop CPU.)"""
+    import re
+    first = re.split(r"(?<=[.!?])\s+", doc.strip(), maxsplit=1)[0]
+    return first if len(first) <= limit else first[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
 # Called with (tool, args, description); returns True to go ahead.

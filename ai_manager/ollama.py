@@ -21,7 +21,7 @@ def call(model: str, system: str, prompt: str, files: list[Attachment], kind: st
         r = requests.post(f"{config.OLLAMA_URL.rstrip('/')}/api/chat", json={
             "model": model, "stream": False, "keep_alive": config.OLLAMA_KEEP_ALIVE,
             "messages": [{"role": "system", "content": system}, user],
-            "options": {"temperature": 0.3}}, timeout=config.AI_TIMEOUT)
+            "options": {"temperature": 0.3, "num_ctx": 16384}}, timeout=config.AI_TIMEOUT)
     except requests.RequestException as e:
         raise ProviderError("Ollama is not running", "network") from e
     if r.status_code == 404:
