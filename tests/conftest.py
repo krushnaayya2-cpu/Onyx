@@ -22,6 +22,9 @@ def tmp_data(tmp_path, monkeypatch):
     for name in ("VOICES", "TTS_RATE", "BARGE_IN", "CHIME", "AI_MONTHLY_BUDGET_USD", "WAKE_FUZZY", "DEFAULT_LANG",
                  "WHISPER_MODEL", "WHISPER_THREADS", "WAKE_GATE_MODEL", "OLLAMA_NUM_CTX", "ORB_FPS", "ORB_FPS_IDLE"):
         monkeypatch.setattr(config, name, getattr(config, name))
+    # An assistant left over from an earlier test must not write a summary in the middle of a later one
+    # (it would call a fake Ollama that has already stopped and hold the summary lock while it times out).
+    monkeypatch.setattr(config, "SUMMARY_IDLE_SECONDS", 3600.0)
     monkeypatch.setattr(settings, "_values", {})
     monkeypatch.setattr(settings, "listeners", [])
     return tmp_path
