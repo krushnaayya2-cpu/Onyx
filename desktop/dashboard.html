@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onyx Dashboard</title>
+<style>
+  :root {
+    --bg: #f5f6f9; --panel: #ffffff; --line: #e3e6ee; --text: #1b1f2a; --muted: #636a7d;
+    --accent: #4a63e7; --ok: #1f9d55; --warn: #b7791f; --err: #d14343; --chip: #eef0f6; --danger: #c53030;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10131a; --panel: #181c25; --line: #2a3040; --text: #e8ecf4; --muted: #98a0b3;
+      --accent: #7d8ff5; --ok: #48bb78; --warn: #ecc94b; --err: #fc8181; --chip: #222838; --danger: #c53030;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 20px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none;
+         box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 18%, transparent); }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #mode { color: var(--muted); }
+  #conn { margin-left: auto; font-size: 12px; color: var(--muted); }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 12px 16px; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  #status { font-size: 15px; min-height: 1.4em; }
+  #status.problem { color: var(--err); font-weight: 600; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .err { color: var(--err); } .warn { color: var(--warn); }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--text);
+           padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  a { color: var(--accent); }
+  form { display: flex; gap: 8px; margin-top: 4px; }
+  input[type=text] { flex: 1; min-width: 0; font: inherit; padding: 9px 10px; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs button { padding: 5px 12px; border-radius: 999px; font-size: 13px; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .count { font-size: 11px; opacity: .85; margin-left: 4px; }
+  #feed { list-style: none; margin: 0; padding: 0; max-height: calc(100vh - 190px); overflow: auto; }
+  #feed li { display: grid; grid-template-columns: 64px 86px 1fr; gap: 10px; padding: 7px 4px;
+             border-bottom: 1px solid var(--line); align-items: start; }
+  #feed time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .tag { font-size: 11px; border-radius: 4px; padding: 1px 6px; background: var(--chip); color: var(--muted);
+         justify-self: start; text-transform: uppercase; letter-spacing: .03em; }
+  .tag.heard { color: var(--accent); } .tag.said { color: var(--ok); } .tag.command { color: var(--accent); font-weight: 600; }
+  .tag.error { background: var(--err); color: #fff; } .tag.warning { color: var(--warn); }
+  .msg { white-space: pre-wrap; word-break: break-word; }
+  li.error .msg { color: var(--err); }
+  .empty { color: var(--muted); padding: 20px 4px; }
+  @media (max-width: 560px) { #feed li { grid-template-columns: 58px 1fr; } #feed li .tag { grid-column: 2; } #feed li .msg { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Onyx</h1>
+  <span id="mode">connecting…</span>
+  <span id="conn"></span>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Now</h2>
+      <div id="status">—</div>
+    </div>
+    <div class="card">
+      <h2>Control</h2>
+      <div class="buttons">
+        <button id="pause">Pause</button>
+        <button class="danger" data-act="stop">Stop everything</button>
+        <button data-act="fix">Fix Onyx…</button>
+        <button data-act="logs">Open log folder</button>
+      </div>
+      <form id="cmd">
+        <input type="text" id="text" placeholder='Type a command, e.g. "open notepad"' autocomplete="off">
+        <button class="primary">Send</button>
+      </form>
+      <p class="hint">Also answers Onyx's questions: type "yes" or "no".</p>
+    </div>
+    <div class="card">
+      <h2>Health</h2>
+      <dl>
+        <dt>Errors</dt><dd id="errors">0</dd>
+        <dt>Warnings</dt><dd id="warnings">0</dd>
+        <dt>Brain</dt><dd id="brain">—</dd>
+        <dt>Speech</dt><dd id="speech">—</dd>
+        <dt>This PC</dt><dd id="pc">—</dd>
+        <dt>Running for</dt><dd id="uptime">—</dd>
+      </dl>
+      <p class="hint"><a href="#" id="clear">Reset counts</a></p>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Activity</h2>
+    <div class="tabs" id="tabs">
+      <button data-f="all" class="on">All</button>
+      <button data-f="talk">Conversation</button>
+      <button data-f="tool">Actions</button>
+      <button data-f="problems">Errors &amp; warnings<span class="count" id="pcount"></span></button>
+    </div>
+    <ul id="feed"><li class="empty">Waiting for activity…</li></ul>
+  </section>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const COLORS = {idle: "#8a93a8", listening: "#4a63e7", thinking: "#b7791f", speaking: "#1f9d55",
+                working: "#805ad5", paused: "#636a7d"};
+const LABELS = {idle: "waiting for “Onyx”", listening: "listening", thinking: "thinking",
+                speaking: "speaking", working: "working in the browser", paused: "paused"};
+const GROUPS = {talk: ["heard", "command", "said"], tool: ["tool", "command"], problems: ["error", "warning"]};
+let last = 0, filter = "all", events = [], paused = false, failures = 0;
+
+const $ = id => document.getElementById(id);
+const api = (path, opts = {}) => fetch(path, {...opts, headers: {"X-Onyx-Token": TOKEN, "Content-Type": "application/json"}});
+const fmtTime = t => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false});
+const tidy = s => s.replace(/^(said|status): (! )?/, "").replace(/^tool /, "");
+const fmtUp = s => s < 60 ? s + " s" : s < 3600 ? Math.floor(s / 60) + " min" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min";
+
+function shown(e) { return filter === "all" || (GROUPS[filter] || []).includes(e.kind); }
+
+function render() {
+  const feed = $("feed");
+  const rows = events.filter(shown).slice(-300).reverse();
+  feed.innerHTML = "";
+  if (!rows.length) { feed.innerHTML = '<li class="empty">Nothing here yet.</li>'; return; }
+  for (const e of rows) {
+    const li = document.createElement("li");
+    li.className = e.kind;
+    const t = document.createElement("time"); t.textContent = fmtTime(e.t);
+    const tag = document.createElement("span"); tag.className = "tag " + e.kind; tag.textContent = e.kind === "info" ? e.source : e.kind;
+    const m = document.createElement("span"); m.className = "msg"; m.textContent = tidy(e.text);
+    li.append(t, tag, m); feed.append(li);
+  }
+  const p = events.filter(e => e.kind === "error" || e.kind === "warning").length;
+  $("pcount").textContent = p ? "(" + p + ")" : "";
+}
+
+async function poll() {
+  try {
+    const r = await api("/api/state?since=" + last);
+    if (!r.ok) throw new Error(r.status);
+    const s = await r.json();
+    failures = 0;
+    $("conn").textContent = "live";
+    const mode = s.mode;
+    $("dot").style.background = COLORS[mode] || COLORS.idle;
+    $("dot").style.color = COLORS[mode] || COLORS.idle;
+    $("mode").textContent = LABELS[mode] || mode;
+    $("status").textContent = s.status || (mode === "paused" ? "Paused. Press Resume to listen again." : "All quiet.");
+    $("status").className = s.problem ? "problem" : "";
+    $("errors").textContent = s.errors; $("errors").className = s.errors ? "err" : "";
+    $("warnings").textContent = s.warnings; $("warnings").className = s.warnings ? "warn" : "";
+    $("brain").textContent = s.brain || "—";
+    $("speech").textContent = s.speech || "—";
+    $("pc").textContent = s.pc || "—";
+    $("uptime").textContent = fmtUp(s.uptime);
+    paused = s.paused; $("pause").textContent = paused ? "Resume" : "Pause";
+    if (s.events.length) {
+      events = events.concat(s.events).slice(-600);
+      last = s.events[s.events.length - 1].id;
+      render();
+    }
+  } catch (e) {
+    failures++;
+    $("conn").textContent = failures > 2 ? "Onyx isn't running" : "reconnecting…";
+    $("mode").textContent = failures > 2 ? "offline" : $("mode").textContent;
+    $("dot").style.background = failures > 2 ? "#d14343" : $("dot").style.background;
+  }
+  setTimeout(poll, 1000);
+}
+
+async function act(action, text = "") {
+  const r = await api("/api/action", {method: "POST", body: JSON.stringify({action, text})});
+  if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.message || "That didn't work."); }
+}
+
+document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act));
+$("pause").onclick = () => act(paused ? "resume" : "pause");
+$("cmd").onsubmit = ev => { ev.preventDefault(); const t = $("text").value.trim(); if (t) { act("command", t); $("text").value = ""; } };
+$("clear").onclick = ev => { ev.preventDefault(); act("clear"); };
+$("tabs").onclick = ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  filter = b.dataset.f;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  render();
+};
+poll();
+</script>
+</body>
+</html>

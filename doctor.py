@@ -267,6 +267,20 @@ def check_wake(report: Report, audio, transcriber, confirm: Callable[[str], bool
                     "accept the way it hears you")
 
 
+def open_in_console() -> bool:
+    """Start the doctor in its own console window (from the circle's or the tray's menu)."""
+    python = Path(sys.executable)
+    if python.name.lower() == "pythonw.exe":  # the shortcut runs without a console; the doctor needs one
+        python = python.with_name("python.exe")
+    try:
+        subprocess.Popen([str(python), str(config.BASE_DIR / "main.py"), "--doctor"], cwd=str(config.BASE_DIR),
+                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+        return True
+    except OSError as e:
+        log.warning("couldn't start the doctor: %s", e)
+        return False
+
+
 # --- The whole check-up ------------------------------------------------------------------------
 
 def run(printer: Printer = print, confirm: Optional[Callable[[str], bool]] = None, open_report: bool = True) -> int:

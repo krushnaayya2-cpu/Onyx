@@ -129,6 +129,29 @@ For a lower-CPU, audio-level wake word, train an "Onyx" model with openWakeWord'
 
 **Language.** Whisper is limited to English, Hindi and Marathi, so Hindi heard as Urdu is re-transcribed as Hindi. The reply language comes from the model, or from the verb for quick commands: "उघड" means Marathi even if Whisper guessed Hindi.
 
+## Dashboard
+
+A live control panel in your browser. To open it, choose **Dashboard** in the tray icon's menu
+(or double-click the tray icon), choose **Dashboard** in the circle's right-click menu, use the
+**Onyx Dashboard** Desktop shortcut, or go to http://127.0.0.1:8765/.
+
+- **Now:** what Onyx is doing (starting, loading speech, ready). Problems are shown in red, with
+  what to do about them.
+- **Control:**
+  - Pause or resume.
+  - **Stop everything**.
+  - **Fix Onyx…**
+  - Open the log folder.
+  - Type a command, or answer Onyx's yes/no question.
+- **Health:** the error and warning counts, the brain model, where speech runs (GPU or CPU), the PC
+  and how long Onyx has been running.
+- **Activity:** live, with filters for *Conversation* (what it heard and said), *Actions* (the tools
+  it ran) and *Errors & warnings* (with the cause of each error).
+
+The dashboard is only reachable from this PC. Its controls need a token that only the dashboard page has
+and that changes every start, so websites can't use it. Card numbers, OTPs and keys are hidden, as in the
+log. To turn it off, add `ONYX_DASHBOARD=false` to `.env`; to change the port, add `ONYX_DASHBOARD_PORT=…`.
+
 ## Laptop performance
 
 Onyx looks at your PC when it starts and tunes itself. `Onyx.cmd check` shows what it found

@@ -52,6 +52,8 @@ def setup_logging(verbose: bool) -> None:
     root.setLevel(logging.INFO)
     root.addHandler(fileh)
     root.addHandler(console)
+    from desktop.dashboard import activity
+    root.addHandler(activity)  # what the dashboard shows
     for noisy in ("faster_whisper", "httpx", "urllib3", "asyncio"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -178,15 +180,40 @@ def main() -> int:
     mic = None if args.text else Microphone(state)
     assistant = Assistant(state, speaker, brain, mic=mic)
 
+    def status(text: str) -> None:
+        """Shown beside the circle and in the tray tooltip (a leading "!" marks a problem)."""
+        state.status = text
+        print("  " + text)
+        (log.warning if text.startswith("!") else log.info)("status: %s", text)
+        _refresh_tray()
+
+    ui: dict = {}
+
+    def _refresh_tray() -> None:
+        tray = ui.get("tray")
+        if tray is not None and tray.icon is not None:
+            tray.refresh()
+
     def startup() -> None:
+        try:
+            _startup()
+        except Exception as e:
+            log.exception("start-up failed")
+            status(f"! Onyx couldn't start: {e}. Right-click the circle > Fix Onyx.")
+
+    def _startup() -> None:
         """Slow start-up work, off the main thread so the orb animates meanwhile."""
         state.set_mode("thinking")
+        status("Starting…")
+        if config.SAY_READY:
+            speaker.say(phrases.say("starting", config.DEFAULT_LANG), config.DEFAULT_LANG)
         import doctor
-        problem = doctor.ensure_brain(brain, progress=lambda m: (print(m), log.info(m.strip())))  # starts Ollama,
-        if problem is None:                                                                         # gets the model
+        status("Checking the brain (Ollama)…")
+        problem = doctor.ensure_brain(brain, progress=lambda m: status(m.strip()))  # starts Ollama, gets the model
+        if problem is None:
             threading.Thread(target=brain.warm_up, daemon=True).start()
         else:
-            print(f"  ! {problem}  (run \"Fix Onyx\" or Onyx.cmd --doctor)")
+            status(f"! {problem}. Right-click the circle > Fix Onyx.")
             speaker.say(phrases.say(problem.code, config.DEFAULT_LANG), config.DEFAULT_LANG)
 
         voice = False
@@ -194,7 +221,8 @@ def main() -> int:
             try:
                 from voice.stt import Transcriber
                 from voice.wake import make_detector
-                print("  Loading speech model (first run downloads it)...")
+                status("Loading speech recognition (the first start downloads it and tests the graphics card: "
+                       "a few minutes)…")
                 stt = Transcriber()
                 stt.load()
                 assistant.stt = stt
@@ -202,10 +230,11 @@ def main() -> int:
                 voice = True
             except Exception as e:
                 log.exception("speech model failed to load")
-                print(f"  ! speech recognition unavailable: {e}")
+                status(f"! Speech recognition didn't load: {e}. Right-click the circle > Fix Onyx.")
                 speaker.say(phrases.say("speech_model_failed", config.DEFAULT_LANG), config.DEFAULT_LANG)
                 mic.stop()
         elif mic is not None:
+            status("! No microphone found. Right-click the circle > Fix Onyx.")
             speaker.say(phrases.say("no_mic", config.DEFAULT_LANG), config.DEFAULT_LANG)
 
         threading.Thread(target=assistant.worker_loop, name="worker", daemon=True).start()
@@ -221,8 +250,16 @@ def main() -> int:
             engine = "openWakeWord" if assistant.detector else "text match"
             print(f"  Onyx is listening. Say \"Onyx, open Notepad\". (wake word: {engine})")
             threading.Thread(target=_guard(assistant.voice_loop), name="voice", daemon=True).start()
-            if config.SAY_READY and problem is None:
-                speaker.say(phrases.say("ready", config.DEFAULT_LANG), config.DEFAULT_LANG)
+            if problem is None:
+                status('Ready. Say "Onyx, open Notepad".')
+                if config.SAY_READY:
+                    speaker.say(phrases.say("ready", config.DEFAULT_LANG), config.DEFAULT_LANG)
+
+                def clear():
+                    if state.status.startswith("Ready"):
+                        state.status = ""
+                        _refresh_tray()
+                threading.Timer(20, clear).start()
         if typed:
             print("  " + textinput.HELP)
         if not voice and not typed:
@@ -245,6 +282,25 @@ def main() -> int:
         print(f"  Kill switch: say \"Onyx stop\" or press {config.KILL_HOTKEY.title()}.")
     elif sys.platform == "win32" and config.KILL_HOTKEY:
         print(f"  ! kill-switch hotkey unavailable: {hotkey.failed}. Say \"Onyx stop\" or use the circle's menu.")
+
+    dashboard = None
+    if config.DASHBOARD:
+        from desktop.dashboard import Controls, Dashboard
+        import doctor
+
+        def dash_info() -> dict:
+            stt = getattr(assistant, "stt", None)
+            speech = (f"whisper {stt.model_name} on {'GPU' if stt.device == 'cuda' else 'CPU'}" if stt
+                      else "off (typing only)" if assistant.mic is None else "loading…")
+            return {"speech": speech, "pc": hw.describe().split(" -> ")[0]}
+
+        dashboard = Dashboard(Controls(state, submit=lambda t: assistant.submit(t, source="text"),
+                                       on_stop=lambda: kill.trigger("dashboard"), on_fix=doctor.open_in_console,
+                                       info=dash_info))
+        if dashboard.start():
+            print(f"  Dashboard: {dashboard.url}  (or tray / circle menu > Dashboard)")
+        else:
+            dashboard = None
 
     signal.signal(signal.SIGINT, lambda *_: state.quit())
     threading.Thread(target=startup, name="startup", daemon=True).start()
@@ -270,9 +326,11 @@ def main() -> int:
     tools.preferences.ui_hook = open_settings if orb else None
     if orb:
         orb.on_settings = open_settings
+        orb.on_dashboard = dashboard.open if dashboard else None
     from desktop.tray import Tray, TrayActions
     tray = Tray(TrayActions(state, on_stop=lambda: kill.trigger("tray"), on_settings=open_settings,
-                            on_quit=state.quit))
+                            on_quit=state.quit, on_dashboard=dashboard.open if dashboard else None))
+    ui["tray"] = tray
     if tray.start():
         print("  Onyx is in the system tray (right-click it for pause, settings, logs, quit).")
     if orb:

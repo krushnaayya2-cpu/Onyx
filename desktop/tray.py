@@ -39,8 +39,9 @@ class TrayActions:
     """What the menu does (kept apart from pystray so it can be tested)."""
 
     def __init__(self, state, on_stop: Callable[[], None], on_settings: Callable[[], None],
-                 on_quit: Callable[[], None]):
+                 on_quit: Callable[[], None], on_dashboard: Callable[[], None] | None = None):
         self.state, self.on_stop, self.on_settings, self.on_quit = state, on_stop, on_settings, on_quit
+        self.on_dashboard = on_dashboard
         self.changed: Callable[[], None] = lambda: None
 
     def toggle_pause(self, *_):
@@ -53,6 +54,10 @@ class TrayActions:
 
     def settings(self, *_):
         self.on_settings()
+
+    def fix(self, *_):
+        import doctor
+        doctor.open_in_console()
 
     def logs(self, *_):
         open_folder(config.LOG_DIR)
@@ -67,12 +72,18 @@ class TrayActions:
     def quit(self, *_):
         self.on_quit()
 
+    def dashboard(self, *_):
+        if self.on_dashboard:
+            self.on_dashboard()
+
     def items(self) -> list[tuple[str, Callable, Callable[[], bool] | None]]:
         """(label, action, checked?) for each menu entry."""
-        return [
+        top = [("Dashboard", self.dashboard, None)] if self.on_dashboard else []
+        return top + [
             ("Pause listening", self.toggle_pause, lambda: self.state.paused),
             (f"Stop everything ({config.KILL_HOTKEY.title()})", self.stop, None),
             ("Settings…", self.settings, None),
+            ("Fix Onyx…", self.fix, None),
             ("Open logs", self.logs, None),
             ("Start with Windows", self.toggle_autostart, autostart.is_enabled),
             ("Quit Onyx", self.quit, None),
@@ -97,7 +108,8 @@ class Tray:
             if checked is not None:
                 entries.append(pystray.MenuItem(label, fn, checked=lambda item, c=checked: c()))
             else:
-                entries.append(pystray.MenuItem(label, fn, default=(label == "Settings…")))
+                default = label == ("Dashboard" if self.actions.on_dashboard else "Settings…")
+                entries.append(pystray.MenuItem(label, fn, default=default))
         self.icon = pystray.Icon("Onyx", icon_image(), "Onyx", menu=pystray.Menu(*entries))
         self.actions.changed = self.refresh
         threading.Thread(target=self.icon.run, name="tray", daemon=True).start()
@@ -106,7 +118,9 @@ class Tray:
     def refresh(self) -> None:
         if self.icon is not None:
             self.icon.icon = icon_image(self.actions.state.paused)
-            self.icon.title = "Onyx (paused)" if self.actions.state.paused else "Onyx"
+            status = self.actions.state.status.lstrip("! ")
+            self.icon.title = ("Onyx (paused)" if self.actions.state.paused else "Onyx") + \
+                (f": {status}"[:120] if status else "")
             try:
                 self.icon.update_menu()
             except Exception:

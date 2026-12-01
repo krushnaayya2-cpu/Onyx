@@ -40,6 +40,7 @@ class Orb:
         self.on_quit = on_quit
         self.on_stop = on_stop
         self.on_settings = None
+        self.on_dashboard = None
         self.size = config.ORB_SIZE
         self.root = tk.Tk()
         self.root.title("Onyx")
@@ -65,13 +66,26 @@ class Orb:
         self.menu.add_command(label="Pause", command=self.toggle_pause)
         self.menu.add_command(label=f"Stop everything ({config.KILL_HOTKEY.title()})",
                               command=lambda: self.on_stop and self.on_stop())
+        self.menu.add_command(label="Dashboard", command=lambda: self.on_dashboard and self.on_dashboard())
         self.menu.add_command(label="Settings…", command=lambda: self.on_settings and self.on_settings())
+        self.menu.add_command(label="Fix Onyx…", command=self._fix)
         self.menu.add_separator()
         self.menu.add_command(label="Quit Onyx", command=self.quit)
         self.canvas.bind("<ButtonPress-1>", self._drag_start)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<Button-3>", self._popup)
         self.canvas.bind("<Button-2>", self._popup)  # macOS right-click
+
+        # What Onyx is doing ("Loading speech…", "Ready", or a problem), shown beside the circle.
+        self._status_shown = None
+        self.label_win = tk.Toplevel(self.root)
+        self.label_win.overrideredirect(True)
+        self.label_win.attributes("-topmost", True)
+        self.label = tk.Label(self.label_win, text="", bg="#1b1f2a", fg="#e8ecf4", font=("Segoe UI", 10),
+                              padx=10, pady=6, justify="left", wraplength=300)
+        self.label.pack()
+        self.label.bind("<Button-1>", lambda e: self.label_win.withdraw())  # click to hide
+        self.label_win.withdraw()
 
         self._drag_off = (0, 0)
         self._smooth = 0.0
@@ -96,6 +110,30 @@ class Orb:
             self.menu.tk_popup(e.x_root, e.y_root)
         finally:
             self.menu.grab_release()
+
+    def _fix(self):
+        try:
+            import doctor
+            doctor.open_in_console()
+        except Exception:
+            log.exception("couldn't open Fix Onyx")
+
+    def _show_status(self) -> None:
+        text = self.state.status
+        if text == self._status_shown:
+            return
+        self._status_shown = text
+        if not text:
+            self.label_win.withdraw()
+            return
+        problem = text.startswith("!")
+        self.label.configure(text=text.lstrip("! "), fg="#ffb4a8" if problem else "#e8ecf4")
+        self.label_win.update_idletasks()
+        w, h = self.label_win.winfo_reqwidth(), self.label_win.winfo_reqheight()
+        x = self.root.winfo_x() - w - 8
+        y = self.root.winfo_y() + (self.size - h) // 2
+        self.label_win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.label_win.deiconify()
 
     def toggle_pause(self):
         self.state.paused = not self.state.paused
@@ -169,6 +207,7 @@ class Orb:
             return
         try:
             self.draw(self.state.mode, self.state.level, time.monotonic() - self._t0, self.state.paused)
+            self._show_status()
         except Exception:
             log.exception("orb draw failed")
         self.root.after(self._interval(), self._tick)

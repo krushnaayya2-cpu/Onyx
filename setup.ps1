@@ -108,7 +108,9 @@ if ($NoShortcuts) { Warn "shortcuts skipped" } else {
         $fix.Description = "Find and fix Onyx problems"
         $fix.Save()
     }
-    Ok "Onyx and Fix Onyx shortcuts on the Desktop and in the Start Menu"
+    $desk = [Environment]::GetFolderPath("Desktop")
+    Set-Content -Path (Join-Path $desk "Onyx Dashboard.url") -Value "[InternetShortcut]`r`nURL=http://127.0.0.1:8765/" -Encoding ASCII
+    Ok "Onyx, Fix Onyx and Onyx Dashboard shortcuts on the Desktop and in the Start Menu"
 }
 if ($Autostart) { & $vpy -c "from desktop import autostart; autostart.enable()"; Ok "Onyx will start with Windows" }
 

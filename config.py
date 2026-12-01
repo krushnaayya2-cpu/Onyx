@@ -263,6 +263,8 @@ AI_BASE_URLS: dict[str, str] = {}  # provider -> base URL override (tests, proxi
 SKILLS = _env("SKILLS", True)
 
 # --- Desktop (Phase 9) ---------------------------------------------------------------
+DASHBOARD = _env("DASHBOARD", True)  # live activity, errors and controls at http://127.0.0.1:8765/
+DASHBOARD_PORT = _env("DASHBOARD_PORT", 8765)
 TRAY = _env("TRAY", True)  # system tray icon (Windows)
 
 # --- Orb ---------------------------------------------------------------------

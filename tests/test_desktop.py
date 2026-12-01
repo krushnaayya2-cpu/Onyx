@@ -148,7 +148,7 @@ def test_tray_menu(monkeypatch):
     t = TrayActions(st, on_stop=lambda: hits.append("stop"), on_settings=lambda: hits.append("settings"),
                     on_quit=lambda: hits.append("quit"))
     labels = [label for label, _, _ in t.items()]
-    assert labels == ["Pause listening", "Stop everything (Ctrl+Alt+Esc)", "Settings…", "Open logs",
+    assert labels == ["Pause listening", "Stop everything (Ctrl+Alt+Esc)", "Settings…", "Fix Onyx…", "Open logs",
                       "Start with Windows", "Quit Onyx"]
     t.toggle_pause()
     assert st.paused and t.items()[0][2]() is True

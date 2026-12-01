@@ -139,6 +139,7 @@ class Speaker:
         if not spoken:
             return
         self.printer(f"Onyx: {spoken if spoken == text.strip() else text.strip()}")
+        log.info("said: %s", spoken[:300])
         # Each sentence in the voice of its own language ("Pune is in Maharashtra." in a
         # Hindi reply gets the English voice); one piece if the whole reply is one language.
         from voice.language import script_lang, sentences
