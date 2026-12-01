@@ -197,6 +197,8 @@ def test_summary_waits_until_you_are_quiet(ollama, monkeypatch):
     from voice.tts import Speaker
     monkeypatch.setattr(config, "SUMMARY_EVERY", 2)
     monkeypatch.setattr(config, "SUMMARY_IDLE_SECONDS", 0.6)
+    import threading
+    monkeypatch.setattr(conversation, "_busy", threading.Lock())  # not one a summary from another test holds
     calls = []
     st = State()
     a = Assistant(st, Speaker(st, synth=Synth(), printer=lambda *_: None), Brain(url=ollama.url),
