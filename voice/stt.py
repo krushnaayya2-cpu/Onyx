@@ -11,6 +11,7 @@ import numpy as np
 import config
 
 log = logging.getLogger("onyx.stt")
+gpu_note = ""  # why the GPU isn't used, if it isn't (shown by --check and --doctor)
 
 
 @dataclass
@@ -21,10 +22,17 @@ class Transcript:
     seconds: float
 
 
-def pick_device() -> tuple[str, str]:
-    """GPU if one is usable, otherwise CPU int8."""
+def pick_device(probe: bool = True) -> tuple[str, str]:
+    """GPU if one is usable, otherwise CPU int8.
+
+    "Usable" is tested once in a separate process (voice/gpu.py): a missing CUDA DLL can
+    crash the program outright, and then the CPU is the safe choice."""
+    global gpu_note
+    from voice.gpu import add_cuda_dll_dirs
+    add_cuda_dll_dirs()
     device, compute = config.WHISPER_DEVICE, config.WHISPER_COMPUTE
-    if device == "auto":
+    auto = device == "auto"
+    if auto:
         try:
             import ctranslate2
             device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
@@ -32,6 +40,13 @@ def pick_device() -> tuple[str, str]:
             device = "cpu"
     if compute == "auto" or (device == "cpu" and "float16" in compute):
         compute = "float16" if device == "cuda" else "int8"
+    if auto and device == "cuda" and probe:
+        from voice.gpu import gpu_works
+        ok, why = gpu_works(model_name("cuda"), compute)
+        if not ok:
+            gpu_note = why
+            log.warning("Whisper can't use the GPU (%s); using the CPU", why)
+            device, compute = "cpu", "int8"
     return device, compute
 
 
@@ -121,14 +136,16 @@ class Transcriber:
         self.full_calls = 0
 
     def load(self) -> None:
+        from voice.gpu import add_cuda_dll_dirs
+        add_cuda_dll_dirs()  # before CTranslate2 looks for cuBLAS/cuDNN
         from faster_whisper import WhisperModel
 
         device, compute = pick_device()
         t = time.monotonic()
         self.hint = build_hint()
         try:
-            self.model = WhisperModel(model_name(device), device=device, compute_type=compute,
-                                      cpu_threads=_threads())
+            name = cpu_model_name() if device == "cpu" else model_name(device)
+            self.model = WhisperModel(name, device=device, compute_type=compute, cpu_threads=_threads())
             self.device = device
             # Warm-up pass so the first real command isn't slow (and a GPU short of memory shows up now).
             self._run(np.zeros(config.SAMPLE_RATE // 2, dtype=np.float32), "en")

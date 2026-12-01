@@ -333,7 +333,9 @@ def test_no_shell_execution_anywhere():
 
 def test_subprocess_only_in_reviewed_places():
     """Each subprocess call runs a fixed program, never text from the user or a model."""
-    allowed = {("system.py", "_netsh"), ("apps.py", "_launch"), ("hardware.py", "_nvidia")}
+    allowed = {("system.py", "_netsh"), ("apps.py", "_launch"), ("hardware.py", "_nvidia"),
+               ("gpu.py", "_run_probe"),  # this Python with a fixed test script
+               ("doctor.py", "start_ollama")}  # the installed Ollama app, nothing else
     found = set()
     for p in _py_files():
         tree = ast.parse(p.read_text(encoding="utf-8"))

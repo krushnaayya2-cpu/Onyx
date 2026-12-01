@@ -90,13 +90,15 @@ OWW_THRESHOLD = _env("OWW_THRESHOLD", 0.5)
 WAKE_WORDS = [
     "onyx", "onix", "oniks", "onyks", "onex", "oneks", "onics", "onnix", "onx",
     "ओनिक्स", "ओनिक्‍स", "ऑनिक्स", "ओनेक्स", "ओनिकस", "ओनिक्श",
-]
+] + [w.strip().lower() for w in _env("EXTRA_WAKE_WORDS", "").split(",") if w.strip()]  # added by --doctor
 WAKE_PREFIXES = ["hey", "hi", "ok", "okay", "o", "arre", "are", "ae", "ए", "अरे", "ओ", "हे"]
 WAKE_FUZZY = 0.8  # 0..1 similarity needed after normalising; higher = stricter
+SAY_READY = _env("SAY_READY", True)  # say "Onyx is ready" once it's listening
 COMMAND_TIMEOUT = 6.0  # seconds to wait for a command after a bare "Onyx"
 
 # --- Microphone --------------------------------------------------------------
-MIC_DEVICE = None  # None = Windows default input, or a device index / name
+_mic = _env("MIC_DEVICE", "")
+MIC_DEVICE = (int(_mic) if _mic.strip().isdigit() else _mic.strip()) or None  # None = Windows default input
 SAMPLE_RATE = 16000
 FRAME_MS = 30
 CALIBRATE_SECONDS = 1.5  # measured at startup to set the noise threshold

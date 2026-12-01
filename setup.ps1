@@ -44,6 +44,11 @@ $vpy = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 & $vpy -m pip install -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw "Installing packages failed (see the error above; check your internet)" }
 Ok "packages installed"
+# NVIDIA GPU: the CUDA libraries Whisper needs (cuBLAS 12, cuDNN 9). Without them speech runs on the CPU.
+if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+    & $vpy -m pip install "nvidia-cublas-cu12" "nvidia-cudnn-cu12==9.*"
+    if ($LASTEXITCODE -ne 0) { Warn "couldn't install the CUDA libraries; speech will use the CPU" } else { Ok "CUDA libraries for the GPU" }
+}
 
 Step "3/7 Ollama (runs the AI models on your PC)"
 if ($NoOllama) { Warn "skipped" } else {
@@ -96,8 +101,14 @@ if ($NoShortcuts) { Warn "shortcuts skipped" } else {
         $lnk.WorkingDirectory = $PSScriptRoot
         $lnk.Description = "Onyx voice assistant"
         $lnk.Save()
+        $fix = $shell.CreateShortcut((Join-Path $dir "Fix Onyx.lnk"))
+        $fix.TargetPath = $vpy
+        $fix.Arguments = "`"$(Join-Path $PSScriptRoot 'main.py')`" --doctor"
+        $fix.WorkingDirectory = $PSScriptRoot
+        $fix.Description = "Find and fix Onyx problems"
+        $fix.Save()
     }
-    Ok "Onyx shortcuts on the Desktop and in the Start Menu"
+    Ok "Onyx and Fix Onyx shortcuts on the Desktop and in the Start Menu"
 }
 if ($Autostart) { & $vpy -c "from desktop import autostart; autostart.enable()"; Ok "Onyx will start with Windows" }
 
@@ -106,4 +117,5 @@ Step "7/7 Check"
 if ($LASTEXITCODE -ne 0) { Warn "some checks failed: see above and the Troubleshooting section in README.md" }
 
 Write-Host "`nDone. Start Onyx from the Desktop shortcut, or run Onyx.cmd to see its console." -ForegroundColor Green
+Write-Host "If it doesn't respond, double-click 'Fix Onyx' on the Desktop." -ForegroundColor Green
 Write-Host "Say: 'Onyx, open Notepad'" -ForegroundColor Green

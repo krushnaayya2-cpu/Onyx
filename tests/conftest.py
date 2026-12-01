@@ -75,6 +75,7 @@ class FakeOllama:
         self.requests = []
         self.embed_requests = []
         self.embed_models = [config.EMBED_MODEL]
+        self.pulled = []
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -102,6 +103,16 @@ class FakeOllama:
                     self.send_header("Content-Type", "application/json")
                     self.end_headers()
                     self.wfile.write(body)
+                    return
+                if self.path == "/api/pull":  # downloads the model, with progress lines like Ollama
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.end_headers()
+                    for line in ({"status": "pulling manifest"}, {"status": "downloading", "total": 100,
+                                 "completed": 50}, {"status": "success"}):
+                        self.wfile.write((json.dumps(line) + "\n").encode())
+                    outer.models.append(data["model"])
+                    outer.pulled.append(data["model"])
                     return
                 outer.requests.append(data)
                 if outer.delay:

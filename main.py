@@ -98,9 +98,13 @@ def check() -> int:
     except MicError as e:
         ok = False
         print(f"[fail] {e}")
-    from voice.stt import model_name
+    from voice import stt
     device, compute = pick_device()
-    print(f"[info] speech model: whisper {model_name(device)} on {device}/{compute}")
+    name = stt.cpu_model_name() if device == "cpu" else stt.model_name(device)
+    print(f"[info] speech model: whisper {name} on {device}/{compute}")
+    if stt.gpu_note:
+        print(f"[info] the GPU isn't used for speech: {stt.gpu_note[:200]}")
+        print("[tip]  run setup.ps1 again to install the CUDA libraries, then Onyx.cmd --doctor")
     try:
         from voice.tts import EdgeSynth
         pcm, sr = EdgeSynth().synthesize("Onyx check.", "en")
@@ -116,6 +120,8 @@ def main() -> int:
     ap.add_argument("--text", action="store_true", help="typed commands only, no microphone")
     ap.add_argument("--no-orb", action="store_true", help="don't show the circle")
     ap.add_argument("--check", action="store_true", help="check dependencies and exit")
+    ap.add_argument("--doctor", action="store_true",
+                    help="find and fix problems (starts Ollama, downloads models, finds your mic, ...)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show log messages in the console")
     ap.add_argument("--export-memory", nargs="?", const="", metavar="FILE",
                     help="save everything Onyx remembers to a JSON file and exit")
@@ -130,6 +136,15 @@ def main() -> int:
     enable_dpi_awareness()  # real pixels: screenshots and clicks line up on scaled displays
     if args.check:
         return check()
+    if args.doctor:
+        import doctor
+        code = doctor.run()
+        if sys.stdin and sys.stdin.isatty():
+            try:
+                input("\nPress Enter to close.")
+            except EOFError:
+                pass
+        return code
     if args.export_memory is not None:
         from memory import backup
         print(f"  Saved to {backup.export(args.export_memory or None)}")
@@ -166,12 +181,13 @@ def main() -> int:
     def startup() -> None:
         """Slow start-up work, off the main thread so the orb animates meanwhile."""
         state.set_mode("thinking")
-        try:
-            brain.check()
+        import doctor
+        problem = doctor.ensure_brain(brain, progress=lambda m: (print(m), log.info(m.strip())))  # starts Ollama,
+        if problem is None:                                                                         # gets the model
             threading.Thread(target=brain.warm_up, daemon=True).start()
-        except BrainError as e:
-            print(f"  ! {e}")
-            speaker.say(phrases.say(e.code, config.DEFAULT_LANG), config.DEFAULT_LANG)
+        else:
+            print(f"  ! {problem}  (run \"Fix Onyx\" or Onyx.cmd --doctor)")
+            speaker.say(phrases.say(problem.code, config.DEFAULT_LANG), config.DEFAULT_LANG)
 
         voice = False
         if mic is not None and assistant.start_mic():
@@ -205,6 +221,8 @@ def main() -> int:
             engine = "openWakeWord" if assistant.detector else "text match"
             print(f"  Onyx is listening. Say \"Onyx, open Notepad\". (wake word: {engine})")
             threading.Thread(target=_guard(assistant.voice_loop), name="voice", daemon=True).start()
+            if config.SAY_READY and problem is None:
+                speaker.say(phrases.say("ready", config.DEFAULT_LANG), config.DEFAULT_LANG)
         if typed:
             print("  " + textinput.HELP)
         if not voice and not typed:

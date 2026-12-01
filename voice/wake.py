@@ -24,6 +24,15 @@ _VARIANTS = sorted({normalize(w).replace(" ", "") for w in config.WAKE_WORDS})
 _PREFIXES = {normalize(p) for p in config.WAKE_PREFIXES}
 
 
+def add_wake_word(word: str) -> None:
+    """Accept another spelling of "Onyx" from now on (e.g. how Whisper hears your accent)."""
+    global _VARIANTS
+    v = normalize(word).replace(" ", "")
+    if v and v not in _VARIANTS:
+        config.WAKE_WORDS.append(word.lower())
+        _VARIANTS = sorted(set(_VARIANTS) | {v})
+
+
 @dataclass
 class WakeMatch:
     matched: bool

@@ -45,20 +45,34 @@ class Hardware:
         return f"{self.ram_gb:.0f} GB RAM, {self.cores} cores, {gpu}{bat} -> '{self.tier}' profile"
 
 
+_gpu_info = {"name": "", "driver": ""}
+
+
+def gpu_signature() -> str:
+    """GPU name and driver version (to notice a new driver), detected at most once."""
+    if not _gpu_info["name"]:
+        _nvidia()
+    return f"{_gpu_info['name']}|{_gpu_info['driver']}"
+
+
 def _nvidia() -> tuple[str, float]:
     """Name and memory (GB) of the first NVIDIA GPU, via nvidia-smi (a fixed command)."""
     try:
+        from voice.gpu import add_cuda_dll_dirs
+        add_cuda_dll_dirs()
         import ctranslate2
         if ctranslate2.get_cuda_device_count() == 0:
             return "", 0.0
     except Exception:
         return "", 0.0
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
+                              "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=5,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
-        name, mem = out.strip().splitlines()[0].rsplit(",", 1)
-        return name.strip(), float(mem) / 1024
+        name, mem, driver = (x.strip() for x in out.strip().splitlines()[0].rsplit(",", 2))
+        _gpu_info.update(name=name, driver=driver)
+        return name, float(mem) / 1024
     except Exception:
         return "NVIDIA GPU", 4.0  # CUDA works but nvidia-smi didn't answer: assume a small laptop GPU
 

@@ -635,8 +635,20 @@ If something fails, run `python main.py -v` and send me the lines from `data/log
 
 ## Troubleshooting
 
+**First try "Fix Onyx"** (on the Desktop, or `Onyx.cmd --doctor`). It works through these checks:
+- **Ollama:** starts it if it isn't running.
+- **Models:** downloads any that are missing.
+- **GPU:** tests speech on it safely, and uses the CPU if it fails.
+- **Microphone:** finds one that actually hears you.
+- **Wake word:** if Whisper hears your "Onyx" as something else, it offers to accept that.
+- **Voice:** checks that Onyx can speak.
+
+It saves everything to `data\logs\doctor.txt`. Send a screenshot of that file if something is still wrong.
+
 | Problem | Fix |
 |---|---|
+| The circle shows but nothing happens | Run **Fix Onyx**. Onyx says "Onyx is ready" once it's listening; until then the first start may be downloading the speech model. |
+| Speech is on the CPU although you have an NVIDIA GPU | Run `setup.ps1` again: it installs the CUDA libraries (`nvidia-cublas-cu12`, `nvidia-cudnn-cu12`). Then run **Fix Onyx** to test the GPU again. |
 | "Ollama is not running" | Start the Ollama app, or run `ollama serve`. |
 | "model … is not installed" | `ollama pull qwen2.5:3b` |
 | Onyx never wakes | In the log, check `heard [...]` lines. If nothing is heard, the mic threshold is too high: lower `NOISE_MULTIPLIER` or pick `MIC_DEVICE`. If Whisper mishears "Onyx", add that spelling to `WAKE_WORDS`. |
